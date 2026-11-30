@@ -49,6 +49,8 @@ class _RadarTabState extends State<RadarTab> with WidgetsBindingObserver {
   Set<String> _hidden = {}; // একবারই পড়ি — কার্ড বানানোর সময় প্রতিবার JSON ডিকোড করলে ধীর হতো
   final Set<String> _expanded = {}; // যাচাইয়ের বিস্তারিত খোলা কার্ড
   final ScrollController _scroll = ScrollController();
+  final TextEditingController _searchCtl = TextEditingController();
+  String _query = '';
   final Map<String, GlobalKey> _itemKeys = {};
   bool _focusScrolled = false;
 
@@ -91,6 +93,7 @@ class _RadarTabState extends State<RadarTab> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _scroll.dispose();
+    _searchCtl.dispose();
     super.dispose();
   }
 
@@ -164,10 +167,33 @@ class _RadarTabState extends State<RadarTab> with WidgetsBindingObserver {
     return '${bn(d.day)} ${monthNamesBn[d.month]}$y';
   }
 
+  bool _matchesSearch(RadarItem i, List<JobTag> tags) {
+    final q = _query.trim().toLowerCase();
+    if (q.isEmpty) return true;
+    final hay = <String>[
+      i.org,
+      i.title,
+      i.method,
+      i.fee,
+      i.adNo,
+      i.source,
+      if (i.deadline != null) _dateShort(i.deadline!),
+      if (i.totalVacancy != null) '${i.totalVacancy}',
+      ...JobTags.match(i, tags: tags),
+      for (final p in i.posts) ...[
+        p.title,
+        if (p.count != null) '${p.count}',
+        for (final c in p.checks) c.msg,
+      ],
+    ].join(' ').toLowerCase();
+    return q.split(RegExp(r'\s+')).every((term) => hay.contains(term));
+  }
+
   List<RadarItem> _visible(List<RadarItem> all) {
     var list = _showHidden ? all : all.where((i) => !_hidden.contains(i.url)).toList();
     final fresh = _feed?.newUrls.toSet() ?? <String>{};
     final tags = JobTags.all();
+    list = list.where((i) => _matchesSearch(i, tags)).toList();
     switch (_filter) {
       case 1:
         list = list.where((i) => i.verdict == 'ok').toList();
@@ -306,7 +332,7 @@ class _RadarTabState extends State<RadarTab> with WidgetsBindingObserver {
                     padding: const EdgeInsets.fromLTRB(16, 8, 16, 90),
                     itemCount: items.length + 2, // [০] সারাংশ+ফিল্টার, শেষে ফাঁকা/খালি বার্তা
                     itemBuilder: (ctx, i) {
-                      if (i == 0) return _header(all);
+                      if (i == 0) return _header(all, items.length);
                       if (i == items.length + 1) {
                         return items.isEmpty
                             ? Padding(
@@ -317,7 +343,9 @@ class _RadarTabState extends State<RadarTab> with WidgetsBindingObserver {
                                   Text(
                                     all.isEmpty
                                         ? 'এখন তোমার মতো কোনো চলমান সার্কুলার নেই'
-                                        : 'এই ফিল্টারে কিছু নেই — "সব" চাপো',
+                                        : (_query.trim().isNotEmpty
+                                            ? 'এই খোঁজে কিছু পাওয়া যায়নি — খোঁজ মুছে বা ফিল্টার বদলে দেখো'
+                                            : 'এই ফিল্টারে কিছু নেই — "সব" চাপো'),
                                     style: TextStyle(color: AppTheme.textSecondary, fontSize: 14),
                                   ),
                                 ]),
@@ -389,7 +417,7 @@ class _RadarTabState extends State<RadarTab> with WidgetsBindingObserver {
   }
 
   // ── সারাংশ কার্ড + ফিল্টার ──
-  Widget _header(List<RadarItem> all) {
+  Widget _header(List<RadarItem> all, int visibleCount) {
     final live = all.where((i) => !_hidden.contains(i.url)).toList();
     var posts = 0;
     var ok = 0;
@@ -443,6 +471,51 @@ class _RadarTabState extends State<RadarTab> with WidgetsBindingObserver {
           stat('⏳', bn(soon), '৭ দিনে\nশেষ', soon > 0 ? AppTheme.red : AppTheme.textSecondary),
         ]),
       ),
+      TextField(
+        controller: _searchCtl,
+        onChanged: (v) => setState(() => _query = v),
+        textInputAction: TextInputAction.search,
+        decoration: InputDecoration(
+          isDense: true,
+          prefixIcon: const Icon(Icons.search, size: 20),
+          hintText: 'প্রতিষ্ঠান / পদ / keyword খোঁজো',
+          suffixIcon: _query.isEmpty
+              ? null
+              : IconButton(
+                  tooltip: 'খোঁজ মুছো',
+                  icon: const Icon(Icons.close, size: 18),
+                  onPressed: () => setState(() {
+                    _searchCtl.clear();
+                    _query = '';
+                  }),
+                ),
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+        ),
+      ),
+      if (_query.trim().isNotEmpty || _filter != 0 || _tagSel != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Row(children: [
+            Expanded(
+              child: Text(
+                _query.trim().isEmpty
+                    ? 'ফিল্টারে ${bn(visibleCount)}টি দেখাচ্ছে'
+                    : '“${_query.trim()}” — ${bn(visibleCount)}টি মিলেছে',
+                style: TextStyle(color: AppTheme.textMuted, fontSize: 12),
+              ),
+            ),
+            TextButton(
+              onPressed: () => setState(() {
+                _searchCtl.clear();
+                _query = '';
+                _filter = 0;
+                _tagSel = null;
+              }),
+              child: const Text('সব মুছো'),
+            ),
+          ]),
+        ),
+      const SizedBox(height: 8),
       SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         child: Row(children: [
