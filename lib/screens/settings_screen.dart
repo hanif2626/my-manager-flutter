@@ -31,6 +31,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool? _autofillSavingEnabled;
   bool? _autofillIMEEnabled;
   bool _autofillOnlySaved = true;
+  bool _autofillJobProfile = true;
 
   @override
   void initState() {
@@ -59,6 +60,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _loadAutofillPrefs() async {
     try {
       _autofillOnlySaved = SettingsService.getBool('af_only_saved', defaultValue: true);
+      _autofillJobProfile = SettingsService.getBool('af_job_profile', defaultValue: true);
     } catch (_) {}
     try {
       final prefs = await AutofillService().preferences;
@@ -316,6 +318,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
               onChanged: (v) async {
                 setState(() => _autofillOnlySaved = v);
                 try { await SettingsService.setBool('af_only_saved', v); } catch (_) {}
+              },
+            ),
+          ),
+          const SizedBox(height: 8),
+          _settingTile(
+            icon: Icons.badge_outlined,
+            iconColor: AppTheme.accent,
+            title: 'চাকরির ফর্মে আবেদন প্রোফাইল অটোফিল',
+            subtitle: 'ভল্টে "আবেদন প্রোফাইল" এন্ট্রি থাকলে চাকরির আবেদন ফর্মে নাম, '
+                'পিতা-মাতার নাম, NID, মোবাইল, ঠিকানা ইত্যাদি এক ট্যাপে পূরণের সাজেশন আসবে। '
+                'পূরণের আগে ফিঙ্গারপ্রিন্ট/PIN যাচাই লাগবে।',
+            trailing: Switch(
+              value: _autofillJobProfile,
+              activeColor: AppTheme.accent,
+              onChanged: (v) async {
+                setState(() => _autofillJobProfile = v);
+                try { await SettingsService.setBool('af_job_profile', v); } catch (_) {}
               },
             ),
           ),

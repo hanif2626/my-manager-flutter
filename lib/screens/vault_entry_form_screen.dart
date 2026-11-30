@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import '../models/vault_entry.dart';
+import '../models/applicant_profile.dart';
 import '../services/vault_service.dart';
 import '../services/password_generator.dart';
 import '../services/bubble_picker.dart';
@@ -31,6 +32,12 @@ class _VaultEntryFormScreenState extends State<VaultEntryFormScreen> {
     'card': ('কার্ড', Icons.credit_card),
     'token': ('টোকেন/API Key', Icons.key_outlined),
     'wifi': ('WiFi', Icons.wifi),
+    'profile': ('আবেদন প্রোফাইল', Icons.badge_outlined),
+  };
+
+  // আবেদন প্রোফাইলের ফিল্ড-কন্ট্রোলার (type == 'profile' হলে ব্যবহৃত)
+  final Map<String, TextEditingController> _profileCtrls = {
+    for (final f in ApplicantProfile.fields) f.key: TextEditingController(),
   };
 
   bool get _isEdit => widget.entry != null;
@@ -47,6 +54,12 @@ class _VaultEntryFormScreenState extends State<VaultEntryFormScreen> {
       _url.text = e.url ?? '';
       _notes.text = e.notes ?? '';
       _totpSecret.text = e.totpSecret ?? '';
+      if (e.type == 'profile') {
+        final prof = ApplicantProfile.decode(e.secret);
+        for (final f in ApplicantProfile.fields) {
+          _profileCtrls[f.key]?.text = prof.get(f.key);
+        }
+      }
     }
   }
 
@@ -54,6 +67,7 @@ class _VaultEntryFormScreenState extends State<VaultEntryFormScreen> {
   void dispose() {
     _title.dispose(); _username.dispose(); _secret.dispose();
     _url.dispose(); _notes.dispose(); _totpSecret.dispose();
+    for (final c in _profileCtrls.values) { c.dispose(); }
     super.dispose();
   }
 
@@ -66,6 +80,19 @@ class _VaultEntryFormScreenState extends State<VaultEntryFormScreen> {
   };
 
   Future<void> _save() async {
+    if (_type == 'profile') {
+      final prof = ApplicantProfile({
+        for (final f in ApplicantProfile.fields)
+          f.key: _profileCtrls[f.key]?.text ?? '',
+      });
+      if (prof.filledKeys.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('কমপক্ষে একটা তথ্য দাও')));
+        return;
+      }
+      if (_title.text.trim().isEmpty) _title.text = 'আবেদন প্রোফাইল';
+      _secret.text = prof.encode();
+    }
     if (_title.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('একটা শিরোনাম দাও')));
@@ -258,6 +285,18 @@ class _VaultEntryFormScreenState extends State<VaultEntryFormScreen> {
             const SizedBox(height: 16),
           ],
 
+          if (_type == 'profile') ...[
+            Text('চাকরির আবেদন ফর্মে অটোফিল হবে এই তথ্য দিয়ে। যা লাগবে না তা ফাঁকা রাখো।',
+                style: TextStyle(color: AppTheme.textMuted, fontSize: 12)),
+            const SizedBox(height: 12),
+            for (final f in ApplicantProfile.fields) ...[
+              _label(f.label),
+              const SizedBox(height: 6),
+              _field(_profileCtrls[f.key]!, f.hint,
+                  maxLines: f.key.contains('Address') ? 2 : 1),
+              const SizedBox(height: 14),
+            ],
+          ] else ...[
           _label(_secretLabel),
           const SizedBox(height: 6),
           TextField(
@@ -300,6 +339,7 @@ class _VaultEntryFormScreenState extends State<VaultEntryFormScreen> {
               const SizedBox(width: 8),
               Text(strengthLabel, style: TextStyle(color: AppTheme.textMuted, fontSize: 11)),
             ]),
+          ],
           ],
           const SizedBox(height: 16),
 

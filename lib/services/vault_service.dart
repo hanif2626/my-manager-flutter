@@ -1,4 +1,5 @@
 import 'dart:convert';
+import '../models/applicant_profile.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/vault_entry.dart';
@@ -109,6 +110,11 @@ class VaultService {
           .toList();
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('af_index', jsonEncode(idx));
+      // চাকরির ফর্ম অটোফিলের ছাঁকনির জন্য: প্রোফাইলে কোন কোন তথ্য আছে
+      // শুধু সেই ফিল্ডের নাম — মান নয়।
+      final prof = entries.where((e) => e.type == 'profile').firstOrNull;
+      await prefs.setString('af_profile_keys',
+          jsonEncode(prof == null ? <String>[] : ApplicantProfile.decode(prof.secret).filledKeys));
     } catch (_) {}
   }
 

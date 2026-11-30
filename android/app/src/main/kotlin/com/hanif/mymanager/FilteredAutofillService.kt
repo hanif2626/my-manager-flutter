@@ -1,11 +1,16 @@
 package com.hanif.mymanager
 
+import android.app.PendingIntent
 import android.app.assist.AssistStructure
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.os.CancellationSignal
 import android.service.autofill.AutofillService
+import android.service.autofill.Dataset
+import android.service.autofill.FillResponse
+import android.view.autofill.AutofillId
+import android.widget.RemoteViews
 import android.service.autofill.FillCallback
 import android.service.autofill.FillRequest
 import android.service.autofill.SaveCallback
@@ -68,6 +73,12 @@ class FilteredAutofillService : AutofillService() {
     }
 
     override fun onFillRequest(request: FillRequest, signal: CancellationSignal, callback: FillCallback) {
+        // চাকরির আবেদন ফর্ম (পাসওয়ার্ড ঘর নেই, প্রোফাইলের ঘর আছে) হলে
+        // লগইন-প্লাগইনের বদলে আবেদন প্রোফাইলের Dataset দাও।
+        try {
+            val profileResponse = profileFillResponse(request)
+            if (profileResponse != null) { callback.onSuccess(profileResponse); return }
+        } catch (e: Throwable) { Log.e(TAG, "profile fill failed", e) }
         val d = delegate
         if (d == null) { callback.onSuccess(null); return }
         val allow = try { shouldHandle(request) } catch (e: Throwable) { Log.e(TAG, "filter failed", e); true }
@@ -97,6 +108,125 @@ class FilteredAutofillService : AutofillService() {
         var hasPassword = false
         var focusedLoginLike = false
         var domains = mutableSetOf<String>()
+    }
+
+
+    // ───────────── চাকরির আবেদন ফর্ম (আবেদন প্রোফাইল) ─────────────
+
+    private class ProfileField(val id: AutofillId, val key: String, val isDate: Boolean)
+
+    private fun profileFillResponse(request: FillRequest): FillResponse? {
+        val prefs = getSharedPreferences("FlutterSharedPreferences", MODE_PRIVATE)
+        if (!prefs.getBoolean("flutter.af_job_profile", true)) return null
+        val keysJson = prefs.getString("flutter.af_profile_keys", null) ?: return null
+        val available = mutableSetOf<String>()
+        val arr = JSONArray(keysJson)
+        for (i in 0 until arr.length()) arr.optString(i).takeIf { it.isNotBlank() }?.let { available.add(it) }
+        if (available.isEmpty()) return null
+
+        val structure = request.fillContexts.last().structure
+        val scan = Scan()
+        val fields = mutableListOf<ProfileField>()
+        for (i in 0 until structure.windowNodeCount) {
+            walkProfile(structure.getWindowNodeAt(i).rootViewNode, scan, fields, available)
+        }
+        if (scan.hasPassword) return null // লগইন ফর্ম — পুরনো পথ
+        val distinct = fields.map { it.key }.distinct()
+        if (distinct.size < 2) return null // একটা ঘর মিললেই ফর্ম ধরা যাবে না
+
+        val ids = ArrayList(fields.map { it.id })
+        val keys = ArrayList(fields.map { it.key })
+        val dates = BooleanArray(fields.size) { fields[it].isDate }
+        val intent = Intent(this, AutofillActivity::class.java).apply {
+            putParcelableArrayListExtra(EXTRA_PROFILE_IDS, ids)
+            putStringArrayListExtra(EXTRA_PROFILE_KEYS, keys)
+            putExtra(EXTRA_PROFILE_DATES, dates)
+        }
+        val pending = PendingIntent.getActivity(
+            this, 4211, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val presentation = RemoteViews(packageName, android.R.layout.simple_list_item_1).apply {
+            setTextViewText(android.R.id.text1, "আবেদন প্রোফাইল দিয়ে পূরণ")
+        }
+        val dataset = Dataset.Builder(presentation).apply {
+            for (f in fields) setValue(f.id, null)
+            setAuthentication(pending.intentSender)
+        }.build()
+        return FillResponse.Builder().addDataset(dataset).build()
+    }
+
+    private fun walkProfile(node: AssistStructure.ViewNode, scan: Scan,
+                            out: MutableList<ProfileField>, available: Set<String>) {
+        if (classify(node) == Kind.PASSWORD) scan.hasPassword = true
+        val id = node.autofillId
+        if (id != null && node.autofillType != android.view.View.AUTOFILL_TYPE_NONE) {
+            val key = profileKey(node)
+            if (key != null && key in available && out.none { it.id == id }) {
+                out.add(ProfileField(id, key, isDateField(node)))
+            }
+        }
+        for (i in 0 until node.childCount) walkProfile(node.getChildAt(i), scan, out, available)
+    }
+
+    private fun isDateField(n: AssistStructure.ViewNode): Boolean {
+        val cls = n.inputType and InputType.TYPE_MASK_CLASS
+        if (cls == InputType.TYPE_CLASS_DATETIME) return true
+        n.htmlInfo?.attributes?.forEach { p ->
+            if ((p.first?.lowercase() == "type") && (p.second?.lowercase() == "date")) return true
+        }
+        return false
+    }
+
+    /** ঘরের hint/id/html নাম দেখে প্রোফাইলের কোন তথ্য বসবে তা বোঝে। */
+    private fun profileKey(n: AssistStructure.ViewNode): String? {
+        val sb = StringBuilder()
+        n.autofillHints?.forEach { sb.append(it).append(' ') }
+        n.htmlInfo?.attributes?.forEach { p ->
+            sb.append(p.first ?: "").append('=').append(p.second ?: "").append(' ')
+        }
+        sb.append(n.idEntry ?: "").append(' ')
+        sb.append(n.hint ?: "").append(' ')
+        val h = sb.toString().lowercase()
+        if (h.isBlank()) return null
+
+        fun has(vararg words: String) = words.any { h.contains(it) }
+
+        if (has("username", "user_name", "password")) return null // লগইন ঘর — প্রোফাইলের নয়
+
+        // শিক্ষা (SSC/HSC/স্নাতক) — নামের আগেই, নইলে "ssc board" জাতীয় ঘর ভুল হবে
+        val edu = when {
+            has("ssc", "secondary") -> "ssc"
+            has("hsc", "higher secondary") -> "hsc"
+            has("graduation", "honours", "honors", "bachelor", "degree") -> "grad"
+            else -> null
+        }
+        if (edu != null) {
+            return when {
+                has("roll") -> if (edu == "grad") null else edu + "Roll"
+                has("reg") -> if (edu == "grad") null else edu + "Reg"
+                has("board") -> if (edu == "grad") null else edu + "Board"
+                has("gpa", "cgpa", "result", "division") -> if (edu == "grad") "gradResult" else edu + "Gpa"
+                has("subject") -> if (edu == "grad") "gradSubject" else null
+                has("year", "passing") -> edu + "Year"
+                else -> null
+            }
+        }
+        return when {
+            has("father", "পিতা") -> if (has("bangla", "বাংলা")) "fatherBn" else "fatherEn"
+            has("mother", "মাতা") -> if (has("bangla", "বাংলা")) "motherBn" else "motherEn"
+            has("nid", "national id", "nationalid", "জাতীয় পরিচয়") -> "nid"
+            has("date of birth", "dob", "birth", "জন্ম") -> "dob"
+            has("mobile", "phone", "contact no", "মোবাইল") -> "mobile"
+            has("email", "e-mail", "ইমেইল") -> "email"
+            has("permanent", "স্থায়ী") -> "permanentAddress"
+            has("present address", "current address", "mailing address", "বর্তমান ঠিকানা") -> "presentAddress"
+            has("district", "জেলা") -> "district"
+            has("gender", "sex", "লিঙ্গ") -> "gender"
+            has("nationality", "জাতীয়তা") -> "nationality"
+            has("applicant", "full name", "name", "নাম") -> if (has("bangla", "বাংলা")) "nameBn" else "nameEn"
+            else -> null
+        }
     }
 
     private fun shouldHandle(request: FillRequest): Boolean {
@@ -203,5 +333,8 @@ class FilteredAutofillService : AutofillService() {
 
     companion object {
         private const val TAG = "FilteredAutofill"
+        const val EXTRA_PROFILE_IDS = "mm_profile_ids"
+        const val EXTRA_PROFILE_KEYS = "mm_profile_keys"
+        const val EXTRA_PROFILE_DATES = "mm_profile_dates"
     }
 }

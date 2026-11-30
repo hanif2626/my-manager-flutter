@@ -14,6 +14,7 @@ import '../widgets/app_theme.dart';
 import 'vault_entry_form_screen.dart';
 import 'authenticator_screen.dart';
 import '../widgets/totp_code.dart';
+import '../models/applicant_profile.dart';
 
 const _typeIcons = {
   'login': Icons.lock_outline,
@@ -21,10 +22,11 @@ const _typeIcons = {
   'card': Icons.credit_card,
   'token': Icons.key_outlined,
   'wifi': Icons.wifi,
+  'profile': Icons.badge_outlined,
 };
 const _typeLabels = {
   'login': 'লগইন', 'note': 'নোট', 'card': 'কার্ড',
-  'token': 'টোকেন/API Key', 'wifi': 'WiFi',
+  'token': 'টোকেন/API Key', 'wifi': 'WiFi', 'profile': 'আবেদন প্রোফাইল',
 };
 
 class VaultScreen extends StatefulWidget {
@@ -89,10 +91,10 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
     VaultBackupReminder.sync().catchError((_) {});
   }
 
-  static const _catOrder = ['login', 'token', 'note', 'card', 'wifi'];
+  static const _catOrder = ['login', 'profile', 'token', 'note', 'card', 'wifi'];
   static const _catChipLabels = {
     'login': 'পাসওয়ার্ড', 'token': 'টোকেন/API', 'note': 'নোট',
-    'card': 'কার্ড', 'wifi': 'WiFi',
+    'card': 'কার্ড', 'wifi': 'WiFi', 'profile': 'আবেদন প্রোফাইল',
   };
 
   int _countOf(String t) => _entries.where((e) => e.type == t).length;
@@ -613,11 +615,18 @@ class _VaultDetailSheetState extends State<_VaultDetailSheet> {
         const SizedBox(height: 12),
         if (e.username != null && e.username!.isNotEmpty)
           _field('ইউজারনেম', e.username!, copyable: true),
-        _field(
-          e.type == 'note' ? 'নোট' : e.type == 'card' ? 'কার্ড নম্বর'
-              : e.type == 'token' ? 'টোকেন' : e.type == 'wifi' ? 'পাসওয়ার্ড' : 'পাসওয়ার্ড',
-          e.secret, copyable: true, maskable: e.type != 'note',
-        ),
+        if (e.type == 'profile') ...[
+          for (final f in ApplicantProfile.fields)
+            if (ApplicantProfile.decode(e.secret).has(f.key))
+              _field(f.label, ApplicantProfile.decode(e.secret).get(f.key),
+                  copyable: true,
+                  maskable: f.key == 'nid'),
+        ] else
+          _field(
+            e.type == 'note' ? 'নোট' : e.type == 'card' ? 'কার্ড নম্বর'
+                : e.type == 'token' ? 'টোকেন' : e.type == 'wifi' ? 'পাসওয়ার্ড' : 'পাসওয়ার্ড',
+            e.secret, copyable: true, maskable: e.type != 'note',
+          ),
         if (e.url != null && e.url!.isNotEmpty) _field('URL', e.url!, copyable: true),
         if (e.notes != null && e.notes!.isNotEmpty) _field('নোট', e.notes!, copyable: false),
         if (e.totpSecret != null && e.totpSecret!.isNotEmpty) ...[

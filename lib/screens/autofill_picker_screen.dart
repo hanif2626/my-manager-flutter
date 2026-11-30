@@ -3,12 +3,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_autofill_service/flutter_autofill_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/vault_entry.dart';
+import '../models/applicant_profile.dart';
 import '../services/secure_screen.dart';
 import '../services/vault_service.dart';
 import '../services/auth_service.dart';
 import '../widgets/app_theme.dart';
 
-enum _Mode { loading, authFailed, pick, save, noMatch }
+enum _Mode { loading, authFailed, pick, save, noMatch, profile }
 
 /// autofillEntryPoint()-এর রুট উইজেট। অন্য অ্যাপে লগইন ফর্মে ট্যাপ করলে
 /// (পাসওয়ার্ড বাছাই) অথবা নতুন লগইন সাবমিট করলে (সেভ সাজেশন) Android
@@ -42,6 +43,11 @@ class _AutofillPickerAppState extends State<AutofillPickerApp> {
   // এই সাইটে আগে হাতে বেছে নেওয়া এন্ট্রির id-গুলো (শেখা সংযোগ)।
   Set<String> _assocIds = {};
   String _cat = 'login';
+
+  // ── চাকরির ফর্ম (আবেদন প্রোফাইল) ──
+  static const _profileChannel = MethodChannel('com.hanif.mymanager/profile_fill');
+  List<String> _profileKeys = [];
+  ApplicantProfile? _profile;
 
   // অটোফিলে যেসব ক্যাটাগরি দেখানো হবে (ক্রমও এটাই)। কার্ড বাদ — কার্ডের নম্বর
   // পাসওয়ার্ড ফিল্ডে বসানোর মানে হয় না।
@@ -93,6 +99,16 @@ class _AutofillPickerAppState extends State<AutofillPickerApp> {
   Future<void> _init() async {
     setState(() => _mode = _Mode.loading);
 
+    // চাকরির ফর্ম হলে নেটিভ ছাঁকনি প্রোফাইলের ঘরগুলো পাঠায় — সেই পথ আগে।
+    try {
+      final req = await _profileChannel.invokeMapMethod<String, dynamic>('getProfileRequest');
+      final keys = (req?['keys'] as List?)?.map((e) => e.toString()).toList();
+      if (keys != null && keys.isNotEmpty) {
+        await _initProfile(keys);
+        return;
+      }
+    } catch (_) {}
+
     AutofillMetadata? metadata;
     try {
       metadata = await AutofillService().autofillMetadata;
@@ -134,6 +150,92 @@ class _AutofillPickerAppState extends State<AutofillPickerApp> {
       return;
     }
     await _fillOrPick();
+  }
+
+  Future<void> _initProfile(List<String> keys) async {
+    _profileKeys = keys;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+    final ok = await _ensureAuth(prefs);
+    if (!ok) {
+      if (mounted) setState(() => _mode = _Mode.authFailed);
+      return;
+    }
+    final all = await VaultService.getAll();
+    final entry = all.where((e) => e.type == 'profile').firstOrNull;
+    if (entry == null) {
+      await _cancelProfile();
+      return;
+    }
+    _profile = ApplicantProfile.decode(entry.secret);
+    if (mounted) setState(() => _mode = _Mode.profile);
+  }
+
+  Future<void> _cancelProfile() async {
+    try { await _profileChannel.invokeMethod('cancelProfileFill'); } catch (_) {}
+    _finish();
+  }
+
+  Future<void> _confirmProfile() async {
+    final prof = _profile;
+    if (prof == null) { await _cancelProfile(); return; }
+    final values = <String, String>{
+      for (final k in _profileKeys)
+        if (prof.has(k)) k: prof.get(k),
+    };
+    try {
+      await _profileChannel.invokeMethod('completeProfileFill', {
+        'values': values,
+        'dobMillis': prof.dobMillis(),
+      });
+    } catch (_) {
+      _finish();
+    }
+  }
+
+  Widget _buildProfile() {
+    final prof = _profile;
+    if (prof == null) return const SizedBox.shrink();
+    final rows = _profileKeys.where(prof.has).toList();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(18, 4, 18, 16),
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('আবেদন প্রোফাইল দিয়ে পূরণ হবে',
+            style: TextStyle(color: AppTheme.textPrimary, fontSize: 15, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 4),
+        Text('নিচের তথ্যগুলো ফর্মের ঘরে বসবে। বসানোর পর ফর্মে মিলিয়ে নাও।',
+            style: TextStyle(color: AppTheme.textMuted, fontSize: 12)),
+        const SizedBox(height: 10),
+        Flexible(
+          child: ListView(shrinkWrap: true, children: [
+            for (final k in rows)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 5),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  SizedBox(width: 150, child: Text(ApplicantProfile.labelOf(k),
+                      style: TextStyle(color: AppTheme.textMuted, fontSize: 12.5))),
+                  Expanded(child: Text(
+                      k == 'nid' ? '••••••${prof.get(k).length > 4 ? prof.get(k).substring(prof.get(k).length - 4) : ''}' : prof.get(k),
+                      style: TextStyle(color: AppTheme.textPrimary, fontSize: 13))),
+                ]),
+              ),
+          ]),
+        ),
+        const SizedBox(height: 12),
+        Row(children: [
+          Expanded(child: OutlinedButton(
+            onPressed: _cancelProfile,
+            child: const Text('বাতিল'),
+          )),
+          const SizedBox(width: 10),
+          Expanded(child: FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppTheme.accent),
+            onPressed: _confirmProfile,
+            child: const Text('পূরণ করো'),
+          )),
+        ]),
+      ]),
+    );
   }
 
   Future<bool> _ensureAuth(SharedPreferences prefs) async {
@@ -400,7 +502,9 @@ class _AutofillPickerAppState extends State<AutofillPickerApp> {
   }
 
   void _dismiss() {
-    if (_mode == _Mode.save) {
+    if (_mode == _Mode.profile) {
+      _cancelProfile();
+    } else if (_mode == _Mode.save) {
       _dismissSave();
     } else {
       _finish();
@@ -473,6 +577,9 @@ class _AutofillPickerAppState extends State<AutofillPickerApp> {
         break;
       case _Mode.noMatch:
         body = _buildNoMatch();
+        break;
+      case _Mode.profile:
+        body = _buildProfile();
         break;
     }
 
