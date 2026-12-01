@@ -32,7 +32,6 @@ class _VaultEntryFormScreenState extends State<VaultEntryFormScreen> {
     'card': ('কার্ড', Icons.credit_card),
     'token': ('টোকেন/API Key', Icons.key_outlined),
     'wifi': ('WiFi', Icons.wifi),
-    'profile': ('আবেদন প্রোফাইল', Icons.badge_outlined),
   };
 
   // আবেদন প্রোফাইলের ফিল্ড-কন্ট্রোলার (type == 'profile' হলে ব্যবহৃত)

@@ -326,7 +326,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             icon: Icons.badge_outlined,
             iconColor: AppTheme.accent,
             title: 'চাকরির ফর্মে আবেদন প্রোফাইল অটোফিল',
-            subtitle: 'ভল্টে "আবেদন প্রোফাইল" এন্ট্রি থাকলে চাকরির আবেদন ফর্মে নাম, '
+            subtitle: 'চাকরি হাবে "প্রোফাইল" বোতামে তথ্য সেভ করা থাকলে আবেদন ফর্মে নাম, '
                 'পিতা-মাতার নাম, NID, মোবাইল, ঠিকানা ইত্যাদি এক ট্যাপে পূরণের সাজেশন আসবে। '
                 'পূরণের আগে ফিঙ্গারপ্রিন্ট/PIN যাচাই লাগবে।',
             trailing: Switch(

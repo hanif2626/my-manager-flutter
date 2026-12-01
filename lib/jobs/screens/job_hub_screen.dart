@@ -9,6 +9,7 @@ import '../services/app_launcher.dart';
 import '../services/job_backup_service.dart';
 import '../services/job_service.dart';
 import '../radar/radar_tab.dart';
+import '../profile/applicant_profile_screen.dart';
 
 /// সরকারি চাকরির প্রস্তুতির "ম্যানেজার" দিক: সার্কুলার/ডেডলাইন, ডকুমেন্ট,
 /// বয়সসীমা ও পরীক্ষার কাউন্টডাউন, সাপ্তাহিক রিভিউ। পড়াশোনার কনটেন্ট
@@ -171,6 +172,15 @@ class _JobHubScreenState extends State<JobHubScreen> with SingleTickerProviderSt
       backgroundColor: AppTheme.bg,
       appBar: AppBar(
         title: const Text('চাকরি হাব'),
+        actions: [
+          TextButton.icon(
+            onPressed: () => Navigator.push(context,
+                MaterialPageRoute(builder: (_) => const ApplicantProfileScreen())),
+            icon: Icon(Icons.badge_outlined, size: 19, color: AppTheme.accent),
+            label: Text('প্রোফাইল', style: TextStyle(
+                color: AppTheme.accent, fontWeight: FontWeight.w700)),
+          ),
+        ],
         bottom: TabBar(
           controller: _tab,
           indicatorColor: AppTheme.accent,

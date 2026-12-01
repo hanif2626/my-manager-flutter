@@ -91,7 +91,7 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
     VaultBackupReminder.sync().catchError((_) {});
   }
 
-  static const _catOrder = ['login', 'profile', 'token', 'note', 'card', 'wifi'];
+  static const _catOrder = ['login', 'token', 'note', 'card', 'wifi'];
   static const _catChipLabels = {
     'login': 'পাসওয়ার্ড', 'token': 'টোকেন/API', 'note': 'নোট',
     'card': 'কার্ড', 'wifi': 'WiFi', 'profile': 'আবেদন প্রোফাইল',
@@ -101,7 +101,7 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
 
   /// ক্যাটাগরি-ভিত্তিক তালিকা: সব একসাথে না দেখিয়ে একটা করে দেখায়।
   List<VaultEntry> get _inCategory =>
-      _cat == 'all' ? _entries : _entries.where((e) => e.type == _cat).toList();
+      _cat == 'all' ? _entries.where((e) => e.type != 'profile').toList() : _entries.where((e) => e.type == _cat).toList();
 
   Widget _categoryChips() {
     final cats = _catOrder.where((t) => t == 'login' || _countOf(t) > 0).toList();
