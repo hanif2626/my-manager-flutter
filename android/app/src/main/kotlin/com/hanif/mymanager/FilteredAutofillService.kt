@@ -218,9 +218,14 @@ class FilteredAutofillService : AutofillService() {
                     "grad" -> "gradSubject"; "masters" -> "mastersSubject"
                     else -> edu + "Group"
                 }
-                has("gpa", "cgpa", "result", "division") -> when (edu) {
-                    "grad" -> "gradResult"; "masters" -> "mastersResult"
-                    else -> edu + "Gpa"
+                has("gpa", "cgpa", "result", "division") -> {
+                    // ড্রপডাউন হলে ফলাফলের ধরন, টেক্সট ঘর হলে মান
+                    val isList = n.autofillType == android.view.View.AUTOFILL_TYPE_LIST
+                    when (edu) {
+                        "grad" -> if (isList) "gradResultType" else "gradResult"
+                        "masters" -> if (isList) "mastersResultType" else "mastersResult"
+                        else -> if (isList) edu + "ResultType" else edu + "Gpa"
+                    }
                 }
                 has("exam") -> edu + "Exam"
                 has("year", "passing") -> edu + "Year"

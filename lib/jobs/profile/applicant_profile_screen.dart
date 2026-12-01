@@ -110,6 +110,114 @@ class _ApplicantProfileScreenState extends State<ApplicantProfileScreen> {
     if (mounted) Navigator.pop(context);
   }
 
+
+  InputDecoration _deco(String hint) => InputDecoration(
+        hintText: hint,
+        hintStyle: TextStyle(color: AppTheme.textMuted),
+        filled: true, fillColor: AppTheme.bg2,
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10),
+            borderSide: BorderSide(color: AppTheme.border)),
+        focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10),
+            borderSide: const BorderSide(color: AppTheme.accent, width: 2)),
+        contentPadding: const EdgeInsets.all(12),
+      );
+
+  /// ওয়েবসাইটে ড্রপডাউন থাকলে এখানেও ড্রপডাউন — মান হুবহু মিলবে।
+  /// লম্বা তালিকা (জেলা/বিশ্ববিদ্যালয়) সার্চসহ পিকার খোলে।
+  Widget _fieldWidget(ProfileField f) {
+    final opts = ApplicantProfile.options[f.key];
+    if (opts == null) {
+      return TextField(
+        controller: _ctrls[f.key],
+        maxLines: f.key.contains('Address') ? 2 : 1,
+        style: TextStyle(color: AppTheme.textPrimary),
+        decoration: _deco(f.hint),
+      );
+    }
+    if (opts.length <= 12) {
+      final cur = _ctrls[f.key]!.text;
+      return DropdownButtonFormField<String>(
+        value: opts.contains(cur) ? cur : null,
+        isExpanded: true,
+        dropdownColor: AppTheme.bg2,
+        style: TextStyle(color: AppTheme.textPrimary),
+        decoration: _deco('বেছে নাও'),
+        items: [
+          for (final o in opts) DropdownMenuItem(value: o, child: Text(o)),
+        ],
+        onChanged: (v) => setState(() => _ctrls[f.key]!.text = v ?? ''),
+      );
+    }
+    return InkWell(
+      onTap: () => _pickOption(f, opts),
+      child: InputDecorator(
+        decoration: _deco('বেছে নাও'),
+        child: Row(children: [
+          Expanded(child: Text(
+            _ctrls[f.key]!.text.isEmpty ? 'বেছে নাও' : _ctrls[f.key]!.text,
+            style: TextStyle(
+                color: _ctrls[f.key]!.text.isEmpty ? AppTheme.textMuted : AppTheme.textPrimary),
+          )),
+          Icon(Icons.arrow_drop_down, color: AppTheme.textMuted),
+        ]),
+      ),
+    );
+  }
+
+  Future<void> _pickOption(ProfileField f, List<String> opts) async {
+    final picked = await showDialog<String>(
+      context: context,
+      builder: (ctx) {
+        var query = '';
+        return StatefulBuilder(builder: (ctx, setD) {
+          final list = opts
+              .where((o) => o.toLowerCase().contains(query.toLowerCase()))
+              .toList();
+          return AlertDialog(
+            title: Text(f.label),
+            content: SizedBox(
+              width: double.maxFinite,
+              height: 420,
+              child: Column(children: [
+                TextField(
+                  autofocus: true,
+                  decoration: const InputDecoration(
+                    hintText: 'খুঁজো…',
+                    prefixIcon: Icon(Icons.search),
+                  ),
+                  onChanged: (v) => setD(() => query = v),
+                ),
+                const SizedBox(height: 8),
+                Expanded(
+                  child: ListView.builder(
+                    itemCount: list.length,
+                    itemBuilder: (_, i) => ListTile(
+                      title: Text(list[i]),
+                      onTap: () => Navigator.pop(ctx, list[i]),
+                    ),
+                  ),
+                ),
+                if (query.trim().isNotEmpty)
+                  TextButton(
+                    onPressed: () => Navigator.pop(ctx, query.trim()),
+                    child: Text('"$query" নিজে লিখে ব্যবহার করো'),
+                  ),
+              ]),
+            ),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('বাতিল')),
+            ],
+          );
+        });
+      },
+    );
+    if (picked != null && mounted) {
+      setState(() => _ctrls[f.key]!.text = picked);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -149,21 +257,7 @@ class _ApplicantProfileScreenState extends State<ApplicantProfileScreen> {
                       Text(f.label, style: TextStyle(
                           color: AppTheme.textSecondary, fontSize: 12, fontWeight: FontWeight.w700)),
                       const SizedBox(height: 6),
-                      TextField(
-                        controller: _ctrls[f.key],
-                        maxLines: f.key.contains('Address') ? 2 : 1,
-                        style: TextStyle(color: AppTheme.textPrimary),
-                        decoration: InputDecoration(
-                          hintText: f.hint,
-                          hintStyle: TextStyle(color: AppTheme.textMuted),
-                          filled: true, fillColor: AppTheme.bg2,
-                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10),
-                              borderSide: BorderSide(color: AppTheme.border)),
-                          focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10),
-                              borderSide: const BorderSide(color: AppTheme.accent, width: 2)),
-                          contentPadding: const EdgeInsets.all(12),
-                        ),
-                      ),
+                      _fieldWidget(f),
                       const SizedBox(height: 14),
                     ],
                   ]),
