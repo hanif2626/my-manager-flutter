@@ -47,11 +47,12 @@ class ApplyFlow {
 
   static final Map<String, ({String? apply, String? ad})> _directCache = {};
 
-  static Future<({String? apply, String? ad})> resolveDirect(String landing) async {
-    final hit = _directCache[landing];
+  static Future<({String? apply, String? ad})> resolveDirect(String landing, {RadarItem? item}) async {
+    final cacheKey = '$landing|${item?.url ?? ''}';
+    final hit = _directCache[cacheKey];
     if (hit != null) return hit;
-    final r = await _resolve(landing);
-    if (r.apply != null || r.ad != null) _directCache[landing] = r;
+    final r = await _resolve(landing, item: item);
+    if (r.apply != null || r.ad != null) _directCache[cacheKey] = r;
     return r;
   }
 
@@ -61,7 +62,7 @@ class ApplyFlow {
     return h == 'teletalk.com.bd' || h.endsWith('.teletalk.com.bd') || h.endsWith('.gov.bd');
   }
 
-  static Future<({String? apply, String? ad})> _resolve(String landing) async {
+  static Future<({String? apply, String? ad})> _resolve(String landing, {RadarItem? item}) async {
     final u = Uri.tryParse(landing);
     if (u == null || u.host.isEmpty) return (apply: null, ad: null);
     // http সাইট আগে https-এ চেষ্টা (অ্যান্ড্রয়েড সাধারণ http অনুরোধ আটকায়), না হলে যেমন আছে
@@ -74,18 +75,120 @@ class ApplyFlow {
           'accept-language': 'en,bn;q=0.8',
         }).timeout(const Duration(seconds: 7));
         if (res.statusCode != 200) continue;
-        return _parseLinks(utf8.decode(res.bodyBytes, allowMalformed: true), t);
+        final html = utf8.decode(res.bodyBytes, allowMalformed: true);
+        final parsed = _parseLinks(html, t, item: item);
+        final chain = await _teletalkChain(t, item);
+        return (apply: chain ?? parsed.apply, ad: parsed.ad);
       } catch (_) {}
     }
     return (apply: null, ad: null);
   }
 
-  static ({String? apply, String? ad}) _parseLinks(String html, Uri base) {
+  // ── Teletalk ধাপ-শৃঙ্খল: index → circulars → posts → premium ──
+  // আসল ফর্মের (application.php) লিংকে session-এর টোকেন থাকে, সরাসরি খুললে
+  // "Session Expired" আসে। তাই সবচেয়ে গভীর স্থায়ী ধাপ premium পেজ পর্যন্ত
+  // যাই — সেখানে "No → Next" চাপলেই ফর্ম। বিজ্ঞপ্তি নং ও পদের নাম মিলিয়ে বাছি।
+
+  static Future<String?> _getHtml(Uri u) async {
+    final tries = <Uri>[if (u.scheme == 'http') u.replace(scheme: 'https'), u];
+    for (final t in tries) {
+      try {
+        final res = await http.get(t, headers: {
+          'user-agent': 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36',
+          'accept': 'text/html,*/*',
+          'accept-language': 'en,bn;q=0.8',
+        }).timeout(const Duration(seconds: 7));
+        if (res.statusCode == 200) {
+          return utf8.decode(res.bodyBytes, allowMalformed: true);
+        }
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  /// radio ইনপুটগুলো: (value, পাশের লেখা)।
+  static List<({String value, String label})> _radios(String html) {
+    final re = RegExp(r'<input\b[^>]*>', caseSensitive: false);
+    final out = <({String value, String label})>[];
+    for (final m in re.allMatches(html)) {
+      final tag = m.group(0)!;
+      if (!tag.toLowerCase().contains('radio')) continue;
+      final vm = RegExp(r'value\s*=\s*"([^"]*)"', caseSensitive: false).firstMatch(tag);
+      final value = vm?.group(1) ?? '';
+      if (value.isEmpty) continue;
+      final end = (m.end + 300).clamp(0, html.length);
+      final label = html.substring(m.end, end)
+          .replaceAll(RegExp(r'<[^>]+>'), ' ')
+          .replaceAll(RegExp(r'\s+'), ' ')
+          .trim()
+          .toLowerCase();
+      out.add((value: value, label: label));
+    }
+    return out;
+  }
+
+  static String? _pickRadio(List<({String value, String label})> radios, List<String> wanted) {
+    if (radios.isEmpty) return null;
+    if (radios.length == 1) return radios.first.value;
+    for (final w in wanted) {
+      final wl = w.toLowerCase().trim();
+      if (wl.length < 4) continue;
+      for (final r in radios) {
+        if (r.label.contains(wl)) return r.value;
+      }
+    }
+    var bestScore = 0;
+    String? best;
+    for (final r in radios) {
+      var score = 0;
+      for (final w in wanted) {
+        for (final word in w.toLowerCase().split(RegExp(r'[^\p{L}\p{N}]+', unicode: true))) {
+          if (word.length >= 4 && r.label.contains(word)) score++;
+        }
+      }
+      if (score > bestScore) { bestScore = score; best = r.value; }
+    }
+    return bestScore > 0 ? best : null;
+  }
+
+  static Future<String?> _teletalkChain(Uri base, RadarItem? item) async {
+    if (!base.host.toLowerCase().endsWith('teletalk.com.bd')) return null;
+    try {
+      // ধাপ ১: circulars পেজ
+      final circularsUri = base.resolve('circulars.php');
+      final circHtml = await _getHtml(circularsUri);
+      if (circHtml == null) return null;
+      final circId = _pickRadio(_radios(circHtml), [
+        if (item != null && item.adNo.isNotEmpty) item.adNo,
+        if (item != null) item.org,
+        if (item != null) item.title,
+      ]);
+      if (circId == null) return circularsUri.toString();
+      final postsUri = base.resolve('posts.php?circular_id=${Uri.encodeQueryComponent(circId)}&submitCircular=');
+      // ধাপ ২: পদের পেজ
+      final postsHtml = await _getHtml(postsUri);
+      if (postsHtml == null) return postsUri.toString();
+      final postCode = _pickRadio(_radios(postsHtml), [
+        if (item != null) ...item.posts.map((p) => p.title),
+        if (item != null) item.title,
+      ]);
+      if (postCode == null) return postsUri.toString();
+      // ধাপ ৩: premium পেজ — এখান থেকে এক চাপেই ফর্ম
+      return base.resolve('premium.php?post_code=${Uri.encodeQueryComponent(postCode)}&submitPost=').toString();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static ({String? apply, String? ad}) _parseLinks(String html, Uri base, {RadarItem? item}) {
     final anchors = RegExp(r'''<a\b[^>]*?href\s*=\s*["']([^"']*)["'][^>]*>(.*?)</a>''', caseSensitive: false, dotAll: true);
-    final applyRe = RegExp(r'application\s*form|apply\s*online', caseSensitive: false);
+    final applyRe = RegExp(r'application\s*form|apply\s*online|apply\s*now', caseSensitive: false);
     final adRe = RegExp(r'advertisement|download\s*circular', caseSensitive: false);
-    String? apply;
     String? ad;
+    // আবেদন ফর্মের প্রার্থী লিংক: application.php ধাঁচের ঠিকানা বা "Apply" লেখা লিংক।
+    // একাধিক পদ থাকলে প্রতিটির আলাদা লিংক থাকে — সার্কুলারের পদের নামের সাথে
+    // মিলিয়ে সঠিকটাই বাছি; মিল না পেলে মাঝের পাতাই খুলি (ভুল পদে যাওয়া নয়)।
+    final candidates = <({String url, String context})>[];
     for (final m in anchors.allMatches(html)) {
       final href = (m.group(1) ?? '').trim();
       if (href.isEmpty || href.startsWith('#') || href.toLowerCase().startsWith('javascript:')) continue;
@@ -95,8 +198,39 @@ class ApplyFlow {
         link = base.resolve(href);
       } catch (_) {}
       if (link == null || !(link.scheme == 'http' || link.scheme == 'https') || !_trusted(link, base)) continue;
-      if (apply == null && applyRe.hasMatch(text)) apply = link.toString();
       if (ad == null && adRe.hasMatch(text)) ad = link.toString();
+      final isApply = link.path.toLowerCase().contains('application.php') ||
+          link.path.toLowerCase().contains('apply') ||
+          applyRe.hasMatch(text);
+      if (!isApply) continue;
+      // লিংকের আগের অংশ (একই সারির পদের নাম সাধারণত সেখানেই থাকে)
+      final start = m.start > 600 ? m.start - 600 : 0;
+      final before = html.substring(start, m.start)
+          .replaceAll(RegExp(r'<[^>]+>'), ' ')
+          .replaceAll(RegExp(r'\s+'), ' ');
+      candidates.add((url: link.toString(), context: '$before $text'.toLowerCase()));
+    }
+    String? apply;
+    if (candidates.length == 1) {
+      apply = candidates.first.url;
+    } else if (candidates.length > 1) {
+      final wanted = <String>{
+        if (item != null) ...item.posts.map((p) => p.title.toLowerCase()),
+        if (item != null) item.title.toLowerCase(),
+      }.where((t) => t.trim().length >= 4).toList();
+      var bestScore = 0;
+      for (final c in candidates) {
+        var score = 0;
+        for (final w in wanted) {
+          if (c.context.contains(w)) score += 3;
+          // পদের নামের আলাদা আলাদা শব্দ মিললেও পয়েন্ট
+          for (final word in w.split(RegExp(r'[^\p{L}\p{N}]+', unicode: true))) {
+            if (word.length >= 4 && c.context.contains(word)) score++;
+          }
+        }
+        if (score > bestScore) { bestScore = score; apply = c.url; }
+      }
+      if (bestScore == 0) apply = null; // কোন পদ বোঝা যায়নি — মাঝের পাতা
     }
     return (apply: apply, ad: ad);
   }
@@ -106,7 +240,7 @@ class ApplyFlow {
     final url = bestUrl(it);
     final dl = it.daysLeft;
     final expired = dl != null && dl < 0;
-    final direct = url.isEmpty ? Future.value((apply: null as String?, ad: null as String?)) : resolveDirect(url);
+    final direct = url.isEmpty ? Future.value((apply: null as String?, ad: null as String?)) : resolveDirect(url, item: it);
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -172,7 +306,9 @@ class ApplyFlow {
                                 ),
                               ])
                             else if (found != null)
-                              Text('✅ মাঝের পাতা বাদ দিয়ে সরাসরি আবেদন ফর্মে যাবে।',
+                              Text(found.contains('premium.php')
+                                      ? '✅ সরাসরি ফর্মের আগের ধাপে যাবে — সেখানে No বেছে Next চাপলেই আবেদন ফর্ম।'
+                                      : '✅ মাঝের পাতা বাদ দিয়ে সরাসরি আবেদন ফর্মে যাবে।',
                                   style: TextStyle(color: AppTheme.green, fontSize: 12, height: 1.4))
                             else
                               Text('সরাসরি ফর্মের লিংক পাওয়া যায়নি — সাইট খুলে "Application Form (Click here to Apply Online)" লিংকে চাপো।',

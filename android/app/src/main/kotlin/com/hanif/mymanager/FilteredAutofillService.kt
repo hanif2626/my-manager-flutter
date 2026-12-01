@@ -113,7 +113,7 @@ class FilteredAutofillService : AutofillService() {
 
     // ───────────── চাকরির আবেদন ফর্ম (আবেদন প্রোফাইল) ─────────────
 
-    private class ProfileField(val id: AutofillId, val key: String, val isDate: Boolean)
+    private class ProfileField(val id: AutofillId, val key: String, val isDate: Boolean, val options: List<String>)
 
     private fun profileFillResponse(request: FillRequest): FillResponse? {
         val prefs = getSharedPreferences("FlutterSharedPreferences", MODE_PRIVATE)
@@ -137,10 +137,12 @@ class FilteredAutofillService : AutofillService() {
         val ids = ArrayList(fields.map { it.id })
         val keys = ArrayList(fields.map { it.key })
         val dates = BooleanArray(fields.size) { fields[it].isDate }
+        val options = ArrayList(fields.map { it.options.joinToString("\u0001") })
         val intent = Intent(this, AutofillActivity::class.java).apply {
             putParcelableArrayListExtra(EXTRA_PROFILE_IDS, ids)
             putStringArrayListExtra(EXTRA_PROFILE_KEYS, keys)
             putExtra(EXTRA_PROFILE_DATES, dates)
+            putStringArrayListExtra(EXTRA_PROFILE_OPTIONS, options)
         }
         val pending = PendingIntent.getActivity(
             this, 4211, intent,
@@ -163,7 +165,9 @@ class FilteredAutofillService : AutofillService() {
         if (id != null && node.autofillType != android.view.View.AUTOFILL_TYPE_NONE) {
             val key = profileKey(node)
             if (key != null && key in available && out.none { it.id == id }) {
-                out.add(ProfileField(id, key, isDateField(node)))
+                val opts = if (node.autofillType == android.view.View.AUTOFILL_TYPE_LIST)
+                    (node.autofillOptions?.map { it.toString() } ?: emptyList()) else emptyList()
+                out.add(ProfileField(id, key, isDateField(node), opts))
             }
         }
         for (i in 0 until node.childCount) walkProfile(node.getChildAt(i), scan, out, available)
@@ -194,8 +198,9 @@ class FilteredAutofillService : AutofillService() {
 
         if (has("username", "user_name", "password")) return null // লগইন ঘর — প্রোফাইলের নয়
 
-        // শিক্ষা (SSC/HSC/স্নাতক) — নামের আগেই, নইলে "ssc board" জাতীয় ঘর ভুল হবে
+        // শিক্ষা (SSC/HSC/স্নাতক/মাস্টার্স) — নামের আগেই, নইলে ভুল মিল হবে
         val edu = when {
+            has("masters", "master") -> "masters"
             has("ssc", "secondary") -> "ssc"
             has("hsc", "higher secondary") -> "hsc"
             has("graduation", "honours", "honors", "bachelor", "degree") -> "grad"
@@ -203,27 +208,53 @@ class FilteredAutofillService : AutofillService() {
         }
         if (edu != null) {
             return when {
-                has("roll") -> if (edu == "grad") null else edu + "Roll"
-                has("reg") -> if (edu == "grad") null else edu + "Reg"
-                has("board") -> if (edu == "grad") null else edu + "Board"
-                has("gpa", "cgpa", "result", "division") -> if (edu == "grad") "gradResult" else edu + "Gpa"
-                has("subject") -> if (edu == "grad") "gradSubject" else null
+                has("roll") -> if (edu == "ssc" || edu == "hsc") edu + "Roll" else null
+                has("reg") -> if (edu == "ssc" || edu == "hsc") edu + "Reg" else null
+                has("board") -> if (edu == "ssc" || edu == "hsc") edu + "Board" else null
+                has("university", "inst") -> if (edu == "grad" || edu == "masters") edu + "University" else null
+                has("duration") -> if (edu == "grad" || edu == "masters") edu + "Duration" else null
+                has("group") -> if (edu == "ssc" || edu == "hsc") edu + "Group" else null
+                has("subject", "degree") -> when (edu) {
+                    "grad" -> "gradSubject"; "masters" -> "mastersSubject"
+                    else -> edu + "Group"
+                }
+                has("gpa", "cgpa", "result", "division") -> when (edu) {
+                    "grad" -> "gradResult"; "masters" -> "mastersResult"
+                    else -> edu + "Gpa"
+                }
+                has("exam") -> edu + "Exam"
                 has("year", "passing") -> edu + "Year"
                 else -> null
             }
         }
+        val permanent = has("permanent", "স্থায়ী")
         return when {
             has("father", "পিতা") -> if (has("bangla", "বাংলা")) "fatherBn" else "fatherEn"
             has("mother", "মাতা") -> if (has("bangla", "বাংলা")) "motherBn" else "motherEn"
+            has("birth reg", "birthreg", "জন্মনিবন্ধন") -> "birthReg"
             has("nid", "national id", "nationalid", "জাতীয় পরিচয়") -> "nid"
             has("date of birth", "dob", "birth", "জন্ম") -> "dob"
             has("mobile", "phone", "contact no", "মোবাইল") -> "mobile"
             has("email", "e-mail", "ইমেইল") -> "email"
-            has("permanent", "স্থায়ী") -> "permanentAddress"
-            has("present address", "current address", "mailing address", "বর্তমান ঠিকানা") -> "presentAddress"
-            has("district", "জেলা") -> "district"
+            has("care of", "careof", "প্রযত্নে") -> if (permanent) "permanentCareOf" else "presentCareOf"
+            has("post office", "postoffice", "ডাকঘর") -> if (permanent) "permanentPostOffice" else "presentPostOffice"
+            has("post code", "postcode", "postal code", "পোস্ট কোড") -> if (permanent) "permanentPostCode" else "presentPostCode"
+            has("upazila", "thana", "উপজেলা", "থানা") -> if (permanent) "permanentUpazila" else "presentUpazila"
+            has("village", "road", "house", "গ্রাম") -> if (permanent) "permanentVillage" else "presentVillage"
+            has("district", "জেলা") -> when {
+                permanent -> "permanentDistrict"
+                has("present", "current", "বর্তমান") -> "presentDistrict"
+                else -> "district"
+            }
+            permanent -> "permanentAddress"
+            has("present address", "current address", "mailing address", "address", "ঠিকানা") -> "presentAddress"
             has("gender", "sex", "লিঙ্গ") -> "gender"
+            has("religion", "ধর্ম") -> "religion"
             has("nationality", "জাতীয়তা") -> "nationality"
+            has("quota", "কোটা") -> "quota"
+            has("marital", "বৈবাহিক") -> "maritalStatus"
+            has("departmental", "বিভাগীয়") -> "departmentalStatus"
+            has("passport", "পাসপোর্ট") -> "passportNo"
             has("applicant", "full name", "name", "নাম") -> if (has("bangla", "বাংলা")) "nameBn" else "nameEn"
             else -> null
         }
@@ -336,5 +367,6 @@ class FilteredAutofillService : AutofillService() {
         const val EXTRA_PROFILE_IDS = "mm_profile_ids"
         const val EXTRA_PROFILE_KEYS = "mm_profile_keys"
         const val EXTRA_PROFILE_DATES = "mm_profile_dates"
+        const val EXTRA_PROFILE_OPTIONS = "mm_profile_options"
     }
 }

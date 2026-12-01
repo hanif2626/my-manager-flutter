@@ -60,6 +60,8 @@ class AutofillActivity : FlutterFragmentActivity() {
             FilteredAutofillService.EXTRA_PROFILE_KEYS) ?: arrayListOf()
         val dates = intent.getBooleanArrayExtra(
             FilteredAutofillService.EXTRA_PROFILE_DATES) ?: BooleanArray(0)
+        val options = intent.getStringArrayListExtra(
+            FilteredAutofillService.EXTRA_PROFILE_OPTIONS) ?: arrayListOf()
         if (ids.isEmpty() || ids.size != keys.size) {
             setResult(Activity.RESULT_CANCELED)
             finish()
@@ -73,10 +75,34 @@ class AutofillActivity : FlutterFragmentActivity() {
                 val key = keys[i]
                 val v = values[key]?.takeIf { it.isNotBlank() } ?: continue
                 val isDate = i < dates.size && dates[i]
-                if (isDate && key == "dob" && dobMillis != null) {
-                    setValue(ids[i], AutofillValue.forDate(dobMillis))
-                } else {
-                    setValue(ids[i], AutofillValue.forText(v))
+                val opts = if (i < options.size && options[i].isNotEmpty())
+                    options[i].split("\u0001") else emptyList()
+                when {
+                    isDate && key == "dob" && dobMillis != null ->
+                        setValue(ids[i], AutofillValue.forDate(dobMillis))
+                    opts.isNotEmpty() -> {
+                        // ড্রপডাউন: অপশনের লেখার সাথে মিলিয়ে index বসাও।
+                        // বিশেষ ক্ষেত্র: NID/জন্মনিবন্ধন/পাসপোর্টের Yes-No ড্রপডাউনে
+                        // প্রোফাইলে নম্বর থাকলে Yes; Result ড্রপডাউনে GPA ধরন।
+                        val yesNo = opts.any { it.equals("Yes", true) } && opts.any { it.equals("No", true) }
+                        val idx = when {
+                            yesNo && (key == "nid" || key == "birthReg" || key == "passportNo") ->
+                                opts.indexOfFirst { it.equals("Yes", true) }.takeIf { it >= 0 }
+                            key.endsWith("Gpa") ->
+                                opts.indexOfFirst { it.contains("GPA(out of 5)", true) }.takeIf { it >= 0 }
+                                    ?: opts.indexOfFirst { it.contains("GPA", true) }.takeIf { it >= 0 }
+                            key.endsWith("Result") && v.toDoubleOrNull() != null ->
+                                opts.indexOfFirst { it.contains("CGPA(out of 4)", true) }.takeIf { it >= 0 }
+                                    ?: opts.indexOfFirst { it.contains("CGPA", true) }.takeIf { it >= 0 }
+                            else -> opts.indexOfFirst { it.equals(v, ignoreCase = true) }
+                                .takeIf { it >= 0 }
+                                ?: opts.indexOfFirst {
+                                    it.contains(v, ignoreCase = true) || v.contains(it, ignoreCase = true)
+                                }.takeIf { it >= 0 }
+                        }
+                        if (idx != null) setValue(ids[i], AutofillValue.forList(idx))
+                    }
+                    else -> setValue(ids[i], AutofillValue.forText(v))
                 }
             }
         }.build()
