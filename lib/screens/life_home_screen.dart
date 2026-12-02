@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import '../widgets/app_theme.dart';
+import '../jobs/services/app_launcher.dart';import '../widgets/app_theme.dart';
 import '../services/settings_service.dart';
 import '../reminder/models/reminder.dart' show bn;
 import '../reminder/screens/reminder_screen.dart';
@@ -68,7 +67,6 @@ class _LifeHomeScreenState extends State<LifeHomeScreen> {
   void initState() {
     super.initState();
     _loadRemCount();
-    _loadHomeLayout();
     ReminderService.changes.addListener(_loadRemCount);
   }
 
@@ -129,121 +127,45 @@ class _LifeHomeScreenState extends State<LifeHomeScreen> {
     }
   }
 
-  // ── হোম সাজানো: পিন (Add to home) + টেনে সরানো ──
-  List<String> _order = [for (final m in _modules) m.name];
-  List<String> _pinned = [];
-  bool _moveMode = false;
-
-  List<_Module> get _orderedModules {
-    final byName = {for (final m in _modules) m.name: m};
-    final out = <_Module>[];
-    for (final n in _order) {
-      final m = byName.remove(n);
-      if (m != null) out.add(m);
-    }
-    out.addAll(byName.values); // নতুন মডিউল শেষে
-    return out;
-  }
-
-  List<_Module> get _pinnedModules {
-    final byName = {for (final m in _modules) m.name: m};
-    return [for (final n in _pinned) if (byName[n] != null) byName[n]!];
-  }
-
-  Future<void> _loadHomeLayout() async {
-    try {
-      final p = await SharedPreferences.getInstance();
-      final order = p.getStringList('home_order');
-      final pinned = p.getStringList('home_pinned');
-      if (!mounted) return;
-      setState(() {
-        if (order != null && order.isNotEmpty) _order = order;
-        if (pinned != null) _pinned = pinned;
-      });
-    } catch (_) {}
-  }
-
-  Future<void> _saveHomeLayout() async {
-    try {
-      final p = await SharedPreferences.getInstance();
-      await p.setStringList('home_order', _order);
-      await p.setStringList('home_pinned', _pinned);
-    } catch (_) {}
-  }
-
-  void _togglePin(_Module m) {
-    setState(() {
-      if (_pinned.contains(m.name)) {
-        _pinned.remove(m.name);
-      } else {
-        _pinned.add(m.name);
-      }
-    });
-    _saveHomeLayout();
-  }
-
-  void _moveIn(List<String> list, String dragged, String target) {
-    if (dragged == target) return;
-    setState(() {
-      list.remove(dragged);
-      final i = list.indexOf(target);
-      list.insert(i < 0 ? list.length : i, dragged);
-    });
-    _saveHomeLayout();
-  }
+  // ── ফোনের হোম স্ক্রিনে শর্টকাট (Add to home) ──
+  static const _shortcutTargets = <String, String>{
+    'ক্যাশবুক': 'cashbook',
+    'ভল্ট': 'vault',
+    'Authenticator': 'authenticator',
+    'প্রজেক্ট': 'projects',
+    'চাকরি হাব': 'jobs',
+    'রিমাইন্ডার': 'reminder',
+    'পরিবার': 'family',
+    'ডকুমেন্ট ও তথ্য': 'docs',
+    'স্ক্রিন টাইম': 'screentime',
+    'ব্যাকআপ': 'backup',
+    'সেটিংস': 'settings',
+  };
 
   void _longPressMenu(_Module m) {
-    final pinned = _pinned.contains(m.name);
     showModalBottomSheet(
       context: context,
       builder: (ctx) => SafeArea(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           ListTile(
-            leading: Icon(pinned ? Icons.push_pin_outlined : Icons.push_pin),
-            title: Text(pinned ? 'হোম থেকে পিন সরাও' : 'হোমে যোগ করো (পিন)'),
-            subtitle: const Text('পিন করা টাইল হোমের উপরে আলাদা করে দেখাবে'),
-            onTap: () {
+            leading: const Icon(Icons.add_to_home_screen),
+            title: const Text('ফোনের হোম স্ক্রিনে যোগ করো'),
+            subtitle: const Text('হোম স্ক্রিনে আলাদা আইকন আসবে — চাপ দিলেই সরাসরি এই মডিউল খুলবে, আইকন টেনে যেকোনো জায়গায় সরানো যাবে'),
+            onTap: () async {
               Navigator.pop(ctx);
-              _togglePin(m);
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.open_with),
-            title: const Text('সরাও (Move)'),
-            subtitle: const Text('টাইল টেনে যেকোনো জায়গায় বসাও'),
-            onTap: () {
-              Navigator.pop(ctx);
-              setState(() => _moveMode = true);
+              final target = _shortcutTargets[m.name];
+              if (target == null) return;
+              final ok = await AppLauncher.addHomeShortcut(target, m.name);
+              if (!mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                content: Text(ok
+                    ? 'হোম স্ক্রিনে যোগ করার অনুমতি চাইবে — "যোগ করো" চাপ দাও'
+                    : 'এই ফোনের লঞ্চার শর্টকাট যোগ সমর্থন করে না'),
+              ));
             },
           ),
         ]),
       ),
-    );
-  }
-
-  /// move মোডে টাইল টেনে সরানোর মোড়ক।
-  Widget _draggableTile(_Module m, List<String> list, Widget child) {
-    if (!_moveMode) return child;
-    return DragTarget<String>(
-      onAcceptWithDetails: (d) => _moveIn(list, d.data, m.name),
-      builder: (context, candidates, _) {
-        return Draggable<String>(
-          data: m.name,
-          feedback: Material(
-            color: Colors.transparent,
-            child: SizedBox(width: 100, height: 118, child: child),
-          ),
-          childWhenDragging: Opacity(opacity: 0.35, child: child),
-          child: Container(
-            decoration: candidates.isNotEmpty
-                ? BoxDecoration(
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: AppTheme.accent, width: 2))
-                : null,
-            child: child,
-          ),
-        );
-      },
     );
   }
 
@@ -358,59 +280,6 @@ class _LifeHomeScreenState extends State<LifeHomeScreen> {
               ).then((_) => _refreshToday()),
             ),
           ),
-          if (_pinnedModules.isNotEmpty)
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('📌 হোমে পিন করা',
-                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppTheme.textSecondary)),
-                  const SizedBox(height: 8),
-                  SizedBox(
-                    height: 118,
-                    child: ListView.separated(
-                      scrollDirection: Axis.horizontal,
-                      itemCount: _pinnedModules.length,
-                      separatorBuilder: (_, __) => const SizedBox(width: 12),
-                      itemBuilder: (context, i) {
-                        final m = _pinnedModules[i];
-                        return SizedBox(
-                          width: 100,
-                          child: _draggableTile(
-                            m,
-                            _pinned,
-                            _ModuleCard(
-                              module: m,
-                              badge: m.name == 'রিমাইন্ডার' ? _remCount : 0,
-                              pinned: true,
-                              moveMode: _moveMode,
-                              onTap: _moveMode ? () {} : () => _tap(context, m),
-                              onLongPress: _moveMode ? null : () => _longPressMenu(m),
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                ]),
-              ),
-            ),
-          if (_moveMode)
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                child: Row(children: [
-                  Expanded(
-                    child: Text('টাইল টেনে যেকোনো জায়গায় বসাও',
-                        style: TextStyle(fontSize: 13, color: AppTheme.textSecondary)),
-                  ),
-                  FilledButton(
-                    onPressed: () => setState(() => _moveMode = false),
-                    child: const Text('হয়ে গেছে'),
-                  ),
-                ]),
-              ),
-            ),
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
             sliver: SliverGrid(
@@ -419,21 +288,15 @@ class _LifeHomeScreenState extends State<LifeHomeScreen> {
               ),
               delegate: SliverChildBuilderDelegate(
                 (context, i) {
-                  final m = _orderedModules[i];
-                  return _draggableTile(
-                    m,
-                    _order,
-                    _ModuleCard(
-                      module: m,
-                      badge: m.name == 'রিমাইন্ডার' ? _remCount : 0,
-                      pinned: _pinned.contains(m.name),
-                      moveMode: _moveMode,
-                      onTap: _moveMode ? () {} : () => _tap(context, m),
-                      onLongPress: _moveMode ? null : () => _longPressMenu(m),
-                    ),
+                  final m = _modules[i];
+                  return _ModuleCard(
+                    module: m,
+                    badge: m.name == 'রিমাইন্ডার' ? _remCount : 0,
+                    onTap: () => _tap(context, m),
+                    onLongPress: () => _longPressMenu(m),
                   );
                 },
-                childCount: _orderedModules.length,
+                childCount: _modules.length,
               ),
             ),
           ),
@@ -534,9 +397,7 @@ class _ModuleCard extends StatelessWidget {
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
   final int badge;
-  final bool pinned;
-  final bool moveMode;
-  const _ModuleCard({required this.module, required this.onTap, this.onLongPress, this.badge = 0, this.pinned = false, this.moveMode = false});
+  const _ModuleCard({required this.module, required this.onTap, this.onLongPress, this.badge = 0});
 
   @override
   Widget build(BuildContext context) {
@@ -549,10 +410,7 @@ class _ModuleCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         child: Container(
           padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 6),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: moveMode ? AppTheme.accent : AppTheme.border, width: moveMode ? 1.6 : 1),
-          ),
+          decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), border: Border.all(color: AppTheme.border)),
           child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
             Stack(clipBehavior: Clip.none, children: [
               Container(
@@ -574,16 +432,6 @@ class _ModuleCard extends StatelessWidget {
                         textAlign: TextAlign.center,
                         style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w700)),
                   ),
-                ),
-              if (pinned)
-                Positioned(
-                  left: -6, top: -4,
-                  child: Icon(Icons.push_pin, size: 14, color: AppTheme.accent),
-                ),
-              if (moveMode)
-                Positioned(
-                  right: -4, bottom: -4,
-                  child: Icon(Icons.open_with, size: 14, color: AppTheme.accent),
                 ),
               if (!module.ready)
                 Positioned(

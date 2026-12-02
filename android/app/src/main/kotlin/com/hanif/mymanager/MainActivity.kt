@@ -106,6 +106,33 @@ class MainActivity : FlutterFragmentActivity() {
                         pendingLaunchTarget = null
                         result.success(t)
                     }
+                    "addHomeShortcut" -> {
+                        // ফোনের হোম স্ক্রিনে মডিউলের শর্টকাট পিন করার অনুরোধ —
+                        // সিস্টেম নিজে অনুমতির ডায়ালগ দেখায়।
+                        val target = call.argument<String>("target") ?: ""
+                        val label = call.argument<String>("label") ?: target
+                        var ok = false
+                        if (target.isNotEmpty() && android.os.Build.VERSION.SDK_INT >= 26) {
+                            try {
+                                val sm = getSystemService(android.content.pm.ShortcutManager::class.java)
+                                if (sm != null && sm.isRequestPinShortcutSupported) {
+                                    val intent = Intent(this, MainActivity::class.java).apply {
+                                        action = Intent.ACTION_VIEW
+                                        putExtra(EXTRA_LAUNCH_TARGET, target)
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                                    }
+                                    val info = android.content.pm.ShortcutInfo.Builder(this, "home_$target")
+                                        .setShortLabel(label)
+                                        .setLongLabel(label)
+                                        .setIcon(android.graphics.drawable.Icon.createWithResource(this, R.mipmap.ic_launcher))
+                                        .setIntent(intent)
+                                        .build()
+                                    ok = sm.requestPinShortcut(info, null)
+                                }
+                            } catch (_: Exception) {}
+                        }
+                        result.success(ok)
+                    }
                     else -> result.notImplemented()
                 }
             }

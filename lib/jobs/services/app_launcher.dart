@@ -34,6 +34,18 @@ class AppLauncher {
     }
   }
 
+  /// ফোনের হোম স্ক্রিনে মডিউলের শর্টকাট যোগ করার অনুরোধ।
+  /// সিস্টেম অনুমতির ডায়ালগ দেখায়; লঞ্চার সমর্থন না করলে false।
+  static Future<bool> addHomeShortcut(String target, String label) async {
+    try {
+      return (await _ch.invokeMethod<bool>(
+              'addHomeShortcut', {'target': target, 'label': label})) ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   static Future<bool> openUrl(String url) async {
     var u = url.trim();
     if (u.isEmpty) return false;

@@ -97,7 +97,40 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   Future<void> _checkLaunchTarget() async {
     if (BubbleWindow.isBubble || !mounted) return;
     final t = await AppLauncher.takeLaunchTarget();
-    if (t == 'authenticator' && mounted) _openAuthenticator();
+    if (t == null || !mounted) return;
+    switch (t) {
+      case 'authenticator': _openAuthenticator(); return;
+      case 'vault': _openVault(); return;
+      case 'cashbook': _openCashbook(); return;
+      case 'projects': setState(() => _index = 1); return;
+      case 'settings': setState(() => _index = 3); return;
+      case 'jobs':
+        setState(() => _index = 0);
+        Navigator.push(context, MaterialPageRoute(
+            builder: (_) => JobHubScreen(onOpenVault: _openVault)));
+        return;
+      case 'reminder':
+        setState(() => _index = 0);
+        Navigator.push(context, MaterialPageRoute(builder: (_) => const ReminderScreen()));
+        return;
+      case 'family':
+        setState(() => _index = 0);
+        Navigator.push(context, MaterialPageRoute(
+            builder: (_) => FamilyHomeScreen(onOpenVault: _openVault)));
+        return;
+      case 'docs':
+        setState(() => _index = 0);
+        Navigator.push(context, MaterialPageRoute(builder: (_) => const DocsHomeScreen()));
+        return;
+      case 'screentime':
+        setState(() => _index = 0);
+        Navigator.push(context, MaterialPageRoute(builder: (_) => const ScreenTimeScreen()));
+        return;
+      case 'backup':
+        setState(() => _index = 0);
+        Navigator.push(context, MaterialPageRoute(builder: (_) => const BackupCenterScreen()));
+        return;
+    }
   }
 
   bool _reminderOpen = false;
