@@ -38,6 +38,7 @@ class MainActivity : FlutterFragmentActivity() {
         super.configureFlutterEngine(flutterEngine)
         ScreenTimeBridge.register(flutterEngine, applicationContext)
         WindowFlags.register(flutterEngine, this)
+        AutofillBridge.register(flutterEngine, this)
         // ভাসমান বাবল (BubbleControl): চালু/বন্ধ, ওভারলে অনুমতি।
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, BubbleControl.CHANNEL)
             .setMethodCallHandler { call, result ->

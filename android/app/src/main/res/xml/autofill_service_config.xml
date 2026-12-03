@@ -3,12 +3,15 @@
      রিপ্লেস করে, তাই এটাই সিস্টেমের আসল autofill কনফিগ।
      settingsActivity ইচ্ছে করেই নেই (সেটিংসে সার্ভিস বাছলে অনেক ফোনে সেই
      Activity সরাসরি চালু হয়ে ক্র্যাশ করত)।
-     compatibility-package: Android 13 বা তার আগের ব্রাউজারে
-     (Chrome, Brave, Edge, Firefox ইত্যাদি) ওয়েবসাইটের লগইন ফিল্ডে
-     autofill কাজ করার জন্য লাগে। -->
+     compatibility-package: পুরনো ব্রাউজারে ওয়েবসাইটের লগইন ফিল্ডে
+     autofill কাজ করার জন্য লাগে। Chrome 137+ থেকে compatibility mode
+     নেই — সেখানে Chrome Settings-এ "Autofill using another service"
+     চালু থাকলেই নেটিভ Android Autofill পথে সাজেশন আসবে। -->
 <autofill-service xmlns:android="http://schemas.android.com/apk/res/android">
-    <compatibility-package android:name="com.android.chrome" android:maxLongVersionCode="10000000000"/>
-    <compatibility-package android:name="com.chrome.beta" android:maxLongVersionCode="10000000000"/>
+    <compatibility-package android:name="com.android.chrome" android:maxLongVersionCode="711900039"/>
+    <compatibility-package android:name="com.chrome.beta" android:maxLongVersionCode="711900039"/>
+    <compatibility-package android:name="com.chrome.dev" android:maxLongVersionCode="711900039"/>
+    <compatibility-package android:name="com.chrome.canary" android:maxLongVersionCode="711900039"/>
     <compatibility-package android:name="com.brave.browser" android:maxLongVersionCode="10000000000"/>
     <compatibility-package android:name="com.microsoft.emmx" android:maxLongVersionCode="10000000000"/>
     <compatibility-package android:name="org.mozilla.firefox" android:maxLongVersionCode="10000000000"/>

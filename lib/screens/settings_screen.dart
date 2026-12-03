@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:workmanager/workmanager.dart';
 import '../services/settings_service.dart';
 import '../services/bubble_service.dart';
@@ -32,6 +33,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool? _autofillIMEEnabled;
   bool _autofillOnlySaved = true;
   bool _autofillJobProfile = true;
+  static const _autofillStatusChannel =
+      MethodChannel('com.hanif.mymanager/autofill_status');
+  bool? _autofillIsOurs;
+  int? _chromeThirdParty;
 
   @override
   void initState() {
@@ -72,6 +77,33 @@ class _SettingsScreenState extends State<SettingsScreen> {
       // Plugin not ready yet / not supported on this device — the
       // toggles just won't render, same as if autofill weren't set up.
     }
+    try {
+      final st = await _autofillStatusChannel
+          .invokeMapMethod<String, dynamic>('status');
+      if (mounted && st != null) {
+        setState(() {
+          _autofillIsOurs = st['isOurs'] == true;
+          final cp = st['chromeThirdParty'];
+          _chromeThirdParty = cp is num ? cp.toInt() : null;
+        });
+      }
+    } catch (_) {}
+  }
+
+  String get _chromeAutofillSubtitle {
+    if (_autofillIsOurs == false) {
+      return 'Android-এ My Manager সার্ভিস বাছা নেই — আগে উপরের টাইলে '
+          '"My Manager Autofill (শুধু সেভ করা)" বাছুন, তারপর এখানে Chrome-এরটা চালু করুন';
+    }
+    if (_chromeThirdParty == 1) {
+      return 'Chrome তৃতীয়-পক্ষ অটোফিল মোডে আছে — Chrome-এর ফর্মে My Manager সাজেশন আসার কথা';
+    }
+    if (_chromeThirdParty == 0) {
+      return 'Chrome এখন Google-এর সাজেশন দেখাচ্ছে — ট্যাপ করে '
+          '"Autofill using another service" বাছুন, নইলে Chrome-এ My Manager আসবে না';
+    }
+    return 'ট্যাপ করে Chrome Settings-এ "Autofill using another service" বাছুন — '
+        'নইলে Chrome-এ My Manager সাজেশন আসবে না';
   }
 
   Future<void> _setAutofillSaving(bool v) async {
@@ -295,10 +327,44 @@ class _SettingsScreenState extends State<SettingsScreen> {
             trailing: Icon(Icons.chevron_right, color: AppTheme.textMuted),
             onTap: () async {
               try {
-                await AutofillService().requestSetAutofillService();
+                final ok = await _autofillStatusChannel
+                    .invokeMethod<bool>('openAndroidSettings');
+                if (ok != true) await AutofillService().requestSetAutofillService();
               } catch (e) {
                 if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
                   content: Text('Autofill সেটিংস খোলা যায়নি: $e'),
+                  backgroundColor: AppTheme.red,
+                ));
+              }
+            },
+          ),
+          const SizedBox(height: 8),
+          _settingTile(
+            icon: Icons.language_outlined,
+            iconColor: AppTheme.accent,
+            title: 'Chrome-এ My Manager অটোফিল',
+            subtitle: _chromeAutofillSubtitle,
+            trailing: Icon(
+              _chromeThirdParty == 1 && _autofillIsOurs == true
+                  ? Icons.check_circle_outline
+                  : Icons.chevron_right,
+              color: _chromeThirdParty == 1 && _autofillIsOurs == true
+                  ? AppTheme.green
+                  : AppTheme.textMuted,
+            ),
+            onTap: () async {
+              try {
+                final ok = await _autofillStatusChannel
+                    .invokeMethod<bool>('openChromeSettings');
+                if (ok != true && mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                    content: const Text('Chrome সেটিংস খোলা যায়নি — Chrome → Settings → Autofill services থেকে বাছুন'),
+                    backgroundColor: AppTheme.red,
+                  ));
+                }
+              } catch (e) {
+                if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                  content: Text('Chrome সেটিংস খোলা যায়নি: $e'),
                   backgroundColor: AppTheme.red,
                 ));
               }

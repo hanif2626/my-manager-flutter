@@ -19,10 +19,16 @@
     <uses-permission android:name="android.permission.USE_BIOMETRIC"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
+    <!-- Chrome তৃতীয়-পক্ষ অটোফিল মোডে আছে কিনা পড়ার জন্য (AutofillBridge) -->
+    <uses-permission android:name="android.permission.READ_USER_DICTIONARY"/>
 
     <!-- চাকরি হাব থেকে SmartStudyBD খুঁজে পাওয়ার জন্য (Android 11+ প্যাকেজ ভিজিবিলিটি) -->
     <queries>
         <package android:name="com.hanif.smartstudy"/>
+        <package android:name="com.android.chrome"/>
+        <package android:name="com.chrome.beta"/>
+        <package android:name="com.chrome.dev"/>
+        <package android:name="com.chrome.canary"/>
         <package android:name="com.google.android.apps.wellbeing"/>
         <package android:name="com.samsung.android.forest"/>
         <!-- অ্যাপের নাম (লেবেল) দেখানোর জন্য ইনস্টল করা সব লঞ্চেবল অ্যাপ দেখতে পাওয়া -->
