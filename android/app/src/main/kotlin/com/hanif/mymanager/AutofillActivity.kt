@@ -156,7 +156,7 @@ class AutofillActivity : FlutterFragmentActivity() {
             for (i in ids.indices) {
                 val key = keys[i]
                 val v = values[key]?.takeIf { it.isNotBlank() }
-                if (v == null) { skipped++; continue }
+                if (v == null) { setValue(ids[i], null); skipped++; continue }
                 val isDate = i < dates.size && dates[i]
                 val type = if (i < types.size) types[i] else View.AUTOFILL_TYPE_TEXT
                 val tag = if (i < tags.size) tags[i].lowercase() else ""
@@ -164,18 +164,18 @@ class AutofillActivity : FlutterFragmentActivity() {
                     options[i].split("\u0001") else emptyList()
                 val isListField = type == View.AUTOFILL_TYPE_LIST || opts.isNotEmpty() || tag == "select"
                 when {
-                    isDate || type == View.AUTOFILL_TYPE_DATE -> {
+                    type == View.AUTOFILL_TYPE_DATE -> {
                         if (key == "dob" && dobMillis != null) {
                             setValue(ids[i], AutofillValue.forDate(dobMillis)); filled++; dateFilled++
                         } else {
-                            skipped++; Log.i(TAG, "complete: skip date key=$key")
+                            setValue(ids[i], null); skipped++; Log.i(TAG, "complete: skip date key=$key")
                         }
                     }
                     isListField -> {
                         // ড্রপডাউনে শুধু list মানই যায়; অপশন না পেলে বা মিল না হলে
                         // text বসালে Chrome পুরো dataset ফেলতে পারে, তাই ঘরটা বাদ।
                         if (opts.isEmpty()) {
-                            skipped++; Log.i(TAG, "complete: skip list without options key=$key tag=$tag type=$type")
+                            setValue(ids[i], null); skipped++; Log.i(TAG, "complete: skip list without options key=$key tag=$tag type=$type")
                             continue
                         }
                         val yesNo = opts.any { it.equals("Yes", true) } && opts.any { it.equals("No", true) }
@@ -197,17 +197,17 @@ class AutofillActivity : FlutterFragmentActivity() {
                         if (idx != null && idx in opts.indices) {
                             setValue(ids[i], AutofillValue.forList(idx)); filled++; listFilled++
                         } else {
-                            skipped++; Log.i(TAG, "complete: skip list no match key=$key")
+                            setValue(ids[i], null); skipped++; Log.i(TAG, "complete: skip list no match key=$key")
                         }
                     }
                     type == View.AUTOFILL_TYPE_TOGGLE -> {
-                        skipped++; Log.i(TAG, "complete: skip toggle key=$key")
+                        setValue(ids[i], null); skipped++; Log.i(TAG, "complete: skip toggle key=$key")
                     }
                     type == View.AUTOFILL_TYPE_TEXT -> {
                         setValue(ids[i], AutofillValue.forText(v)); filled++; textFilled++
                     }
                     else -> {
-                        skipped++; Log.i(TAG, "complete: skip unknown type key=$key type=$type tag=$tag")
+                        setValue(ids[i], null); skipped++; Log.i(TAG, "complete: skip unknown type key=$key type=$type tag=$tag")
                     }
                 }
             }
