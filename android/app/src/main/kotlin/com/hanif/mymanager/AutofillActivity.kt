@@ -2,7 +2,10 @@ package com.hanif.mymanager
 
 import android.app.Activity
 import android.content.Intent
+import android.os.Build
 import android.service.autofill.Dataset
+import android.util.Log
+import android.view.View
 import android.view.autofill.AutofillId
 import android.view.autofill.AutofillManager
 import android.view.autofill.AutofillValue
@@ -34,6 +37,7 @@ class AutofillActivity : FlutterFragmentActivity() {
                     "getProfileRequest" -> {
                         val keys = intent.getStringArrayListExtra(
                             FilteredAutofillService.EXTRA_PROFILE_KEYS)
+                        Log.i(TAG, "profile request keys=${keys?.size ?: 0}")
                         if (keys.isNullOrEmpty()) result.success(null)
                         else result.success(mapOf("keys" to keys))
                     }
@@ -53,20 +57,36 @@ class AutofillActivity : FlutterFragmentActivity() {
             }
     }
 
+    @Suppress("DEPRECATION")
+    private fun profileIds(): ArrayList<AutofillId> {
+        return if (Build.VERSION.SDK_INT >= 33) {
+            intent.getParcelableArrayListExtra(
+                FilteredAutofillService.EXTRA_PROFILE_IDS, AutofillId::class.java)
+                ?: arrayListOf()
+        } else {
+            intent.getParcelableArrayListExtra(
+                FilteredAutofillService.EXTRA_PROFILE_IDS) ?: arrayListOf()
+        }
+    }
+
     private fun completeProfileFill(values: Map<String, String>, dobMillis: Long?) {
-        val ids: ArrayList<AutofillId> = intent.getParcelableArrayListExtra(
-            FilteredAutofillService.EXTRA_PROFILE_IDS) ?: arrayListOf()
+        val ids = profileIds()
         val keys = intent.getStringArrayListExtra(
             FilteredAutofillService.EXTRA_PROFILE_KEYS) ?: arrayListOf()
         val dates = intent.getBooleanArrayExtra(
             FilteredAutofillService.EXTRA_PROFILE_DATES) ?: BooleanArray(0)
+        val types = intent.getIntArrayExtra(
+            FilteredAutofillService.EXTRA_PROFILE_TYPES) ?: IntArray(0)
         val options = intent.getStringArrayListExtra(
             FilteredAutofillService.EXTRA_PROFILE_OPTIONS) ?: arrayListOf()
+        Log.i(TAG, "complete: ids=${ids.size} keys=${keys.size} values=${values.size} types=${types.size}")
         if (ids.isEmpty() || ids.size != keys.size) {
+            Log.i(TAG, "complete: cancel ids/keys mismatch")
             setResult(Activity.RESULT_CANCELED)
             finish()
             return
         }
+        var filled = 0
         val presentation = RemoteViews(packageName, android.R.layout.simple_list_item_1).apply {
             setTextViewText(android.R.id.text1, "আবেদন প্রোফাইল")
         }
@@ -75,15 +95,24 @@ class AutofillActivity : FlutterFragmentActivity() {
                 val key = keys[i]
                 val v = values[key]?.takeIf { it.isNotBlank() } ?: continue
                 val isDate = i < dates.size && dates[i]
+                val type = if (i < types.size) types[i] else View.AUTOFILL_TYPE_TEXT
                 val opts = if (i < options.size && options[i].isNotEmpty())
                     options[i].split("\u0001") else emptyList()
                 when {
-                    isDate && key == "dob" && dobMillis != null ->
-                        setValue(ids[i], AutofillValue.forDate(dobMillis))
-                    opts.isNotEmpty() -> {
-                        // ড্রপডাউন: অপশনের লেখার সাথে মিলিয়ে index বসাও।
-                        // বিশেষ ক্ষেত্র: NID/জন্মনিবন্ধন/পাসপোর্টের Yes-No ড্রপডাউনে
-                        // প্রোফাইলে নম্বর থাকলে Yes; Result ড্রপডাউনে GPA ধরন।
+                    isDate || type == View.AUTOFILL_TYPE_DATE -> {
+                        if (key == "dob" && dobMillis != null) {
+                            setValue(ids[i], AutofillValue.forDate(dobMillis)); filled++
+                        } else {
+                            Log.i(TAG, "complete: skip date key=$key")
+                        }
+                    }
+                    type == View.AUTOFILL_TYPE_LIST || opts.isNotEmpty() -> {
+                        // ড্রপডাউনে শুধু list মানই যায়; অপশন না পেলে text বসালে
+                        // Chrome পুরো dataset ফেলতে পারে, তাই তখন ঘরটা বাদ।
+                        if (opts.isEmpty()) {
+                            Log.i(TAG, "complete: skip list without options key=$key")
+                            continue
+                        }
                         val yesNo = opts.any { it.equals("Yes", true) } && opts.any { it.equals("No", true) }
                         val idx = when {
                             yesNo && (key == "nid" || key == "birthReg" || key == "passportNo") ->
@@ -100,12 +129,25 @@ class AutofillActivity : FlutterFragmentActivity() {
                                     it.contains(v, ignoreCase = true) || v.contains(it, ignoreCase = true)
                                 }.takeIf { it >= 0 }
                         }
-                        if (idx != null) setValue(ids[i], AutofillValue.forList(idx))
+                        if (idx != null) {
+                            setValue(ids[i], AutofillValue.forList(idx)); filled++
+                        } else {
+                            Log.i(TAG, "complete: skip list no match key=$key")
+                        }
                     }
-                    else -> setValue(ids[i], AutofillValue.forText(v))
+                    type == View.AUTOFILL_TYPE_TOGGLE -> {
+                        Log.i(TAG, "complete: skip toggle key=$key")
+                    }
+                    else -> { setValue(ids[i], AutofillValue.forText(v)); filled++ }
                 }
             }
         }.build()
+        Log.i(TAG, "complete: filled=$filled")
+        if (filled == 0) {
+            setResult(Activity.RESULT_CANCELED)
+            finish()
+            return
+        }
         val reply = Intent().putExtra(AutofillManager.EXTRA_AUTHENTICATION_RESULT, dataset)
         setResult(Activity.RESULT_OK, reply)
         finish()
@@ -118,5 +160,6 @@ class AutofillActivity : FlutterFragmentActivity() {
 
     companion object {
         private const val CHANNEL = "com.hanif.mymanager/profile_fill"
+        private const val TAG = "FilteredAutofill"
     }
 }

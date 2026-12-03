@@ -118,7 +118,7 @@ class FilteredAutofillService : AutofillService() {
 
     // ───────────── চাকরির আবেদন ফর্ম (আবেদন প্রোফাইল) ─────────────
 
-    private class ProfileField(val id: AutofillId, val key: String, val isDate: Boolean, val options: List<String>)
+    private class ProfileField(val id: AutofillId, val key: String, val isDate: Boolean, val options: List<String>, val type: Int)
 
     private fun profileFillResponse(request: FillRequest): FillResponse? {
         val prefs = getSharedPreferences("FlutterSharedPreferences", MODE_PRIVATE)
@@ -155,11 +155,14 @@ class FilteredAutofillService : AutofillService() {
         val ids = ArrayList(fields.map { it.id })
         val keys = ArrayList(fields.map { it.key })
         val dates = BooleanArray(fields.size) { fields[it].isDate }
+        val types = IntArray(fields.size) { fields[it].type }
         val options = ArrayList(fields.map { it.options.joinToString("\u0001") })
+        Log.i(TAG, "profile: fieldTypes=${fields.map { "${it.key}:${it.type}:${it.options.size}" }}")
         val intent = Intent(this, AutofillActivity::class.java).apply {
             putParcelableArrayListExtra(EXTRA_PROFILE_IDS, ids)
             putStringArrayListExtra(EXTRA_PROFILE_KEYS, keys)
             putExtra(EXTRA_PROFILE_DATES, dates)
+            putExtra(EXTRA_PROFILE_TYPES, types)
             putStringArrayListExtra(EXTRA_PROFILE_OPTIONS, options)
         }
         val pending = PendingIntent.getActivity(
@@ -235,7 +238,7 @@ class FilteredAutofillService : AutofillService() {
             if (key != null && key in available && out.none { it.id == id }) {
                 val opts = if (node.autofillType == android.view.View.AUTOFILL_TYPE_LIST)
                     (node.autofillOptions?.map { it.toString() } ?: emptyList()) else emptyList()
-                out.add(ProfileField(id, key, isDateField(node), opts))
+                out.add(ProfileField(id, key, isDateField(node), opts, node.autofillType))
             }
         }
         for (i in 0 until node.childCount) walkProfile(node.getChildAt(i), scan, out, available, state)
@@ -442,6 +445,7 @@ class FilteredAutofillService : AutofillService() {
         const val EXTRA_PROFILE_IDS = "mm_profile_ids"
         const val EXTRA_PROFILE_KEYS = "mm_profile_keys"
         const val EXTRA_PROFILE_DATES = "mm_profile_dates"
+        const val EXTRA_PROFILE_TYPES = "mm_profile_types"
         const val EXTRA_PROFILE_OPTIONS = "mm_profile_options"
     }
 }
