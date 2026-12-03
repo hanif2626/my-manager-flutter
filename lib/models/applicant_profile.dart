@@ -129,7 +129,9 @@ class ApplicantProfile {
   ];
   static const boards = [
     'Barishal','Chattogram','Cumilla','Dhaka','Dinajpur','Jashore','Madrasah','Mymensingh',
-    'Rajshahi','Sylhet','Open University','Bangladesh Technical Education Board (BTEB)','Other',
+    'Rajshahi','Sylhet','Open University','Edexcel International','Cambridge International - IGCE',
+    'Pharmacy Council of Bangladesh','The State Medical Faculty of Bangladesh',
+    'Bangladesh Technical Education Board (BTEB)','Other',
   ];
   static List<String> get years =>
       [for (var y = 2026; y >= 2004; y--) '$y'];
@@ -197,7 +199,7 @@ class ApplicantProfile {
         'hscYear': years,
         'gradYear': years,
         'mastersYear': years,
-        'gradExam': ['Honors', 'Pass Course', 'B.Sc Engineering', 'B.Sc in Agricultural Science', 'M.B.B.S./B.D.S'],
+        'gradExam': ['B.Sc Engineering', 'B.Sc in Agricultural Science', 'M.B.B.S./B.D.S', 'Honors', 'Pass Course', 'Fazil', 'B.B.A', 'Graduation Equivalent'],
         'mastersExam': ['M.A', 'M.S.S', 'M.Sc', 'M.Com', 'M.B.A', 'L.L.M', 'Kamil', 'Masters Equivalent'],
         'gradUniversity': universities,
         'mastersUniversity': universities,

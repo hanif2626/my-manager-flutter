@@ -90,7 +90,7 @@ class AutofillActivity : FlutterFragmentActivity() {
         val out = mutableListOf<AutofillId>()
         fun walk(node: AssistStructure.ViewNode) {
             val id = node.autofillId
-            if (id != null && node.autofillType != View.AUTOFILL_TYPE_NONE) out.add(id)
+            if (id != null && node.autofillType != View.AUTOFILL_TYPE_NONE && node.isEnabled) out.add(id)
             for (i in 0 until node.childCount) walk(node.getChildAt(i))
         }
         for (i in 0 until structure.windowNodeCount) {
@@ -156,6 +156,7 @@ class AutofillActivity : FlutterFragmentActivity() {
             for (i in ids.indices) {
                 val key = keys[i]
                 val v = values[key]?.takeIf { it.isNotBlank() }
+                    ?: if (key.startsWith("otherQual")) "Yes" else null
                 if (v == null) { setValue(ids[i], null); skipped++; continue }
                 val isDate = i < dates.size && dates[i]
                 val type = if (i < types.size) types[i] else View.AUTOFILL_TYPE_TEXT
@@ -204,7 +205,10 @@ class AutofillActivity : FlutterFragmentActivity() {
                         setValue(ids[i], null); skipped++; Log.i(TAG, "complete: skip toggle key=$key")
                     }
                     type == View.AUTOFILL_TYPE_TEXT -> {
-                        setValue(ids[i], AutofillValue.forText(v)); filled++; textFilled++
+                        val textValue = if (key == "dob" && tag.contains(":date") && dobMillis != null) {
+                            SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(dobMillis))
+                        } else v
+                        setValue(ids[i], AutofillValue.forText(textValue)); filled++; textFilled++
                     }
                     else -> {
                         setValue(ids[i], null); skipped++; Log.i(TAG, "complete: skip unknown type key=$key type=$type tag=$tag")

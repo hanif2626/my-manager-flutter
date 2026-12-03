@@ -246,7 +246,9 @@ class FilteredAutofillService : AutofillService() {
         node.webDomain?.takeIf { it.isNotBlank() }?.let { scan.domains.add(it) }
         val nodeText = node.text?.toString()?.trim().orEmpty()
         val descText = node.contentDescription?.toString()?.trim().orEmpty()
-        val tag = node.htmlInfo?.tag?.lowercase().orEmpty()
+        val baseTag = node.htmlInfo?.tag?.lowercase().orEmpty()
+        val typeAttr = node.htmlInfo?.attributes?.firstOrNull { it.first?.lowercase() == "type" }?.second?.lowercase().orEmpty()
+        val tag = if (typeAttr.isNotBlank()) "$baseTag:$typeAttr" else baseTag
         val labelText = nodeText.ifBlank { descText }
         val isLabelNode = labelText.isNotBlank() &&
             node.autofillId == null &&
@@ -258,7 +260,7 @@ class FilteredAutofillService : AutofillService() {
             var key = profileKey(node, state)
             if (key == "presentDistrict" && key !in available && "district" in available) key = "district"
             if (key == "permanentDistrict" && key !in available && "district" in available) key = "district"
-            if (key != null && key in available && out.none { it.id == id }) {
+            if (node.isEnabled && key != null && (key in available || key.startsWith("otherQual")) && out.none { it.id == id }) {
                 val opts = node.autofillOptions?.map { it.toString() } ?: emptyList()
                 out.add(ProfileField(id, key, isDateField(node), opts, node.autofillType, nodeIndex, tag))
             }
@@ -354,6 +356,8 @@ class FilteredAutofillService : AutofillService() {
             has("quota", "কোটা") -> "quota"
             has("marital", "বৈবাহিক") -> "maritalStatus"
             has("departmental", "বিভাগীয়") -> "departmentalStatus"
+            has("proficiency", "word processing") -> "otherQual1"
+            has("typing speed") -> "otherQual2"
             has("passport", "পাসপোর্ট") -> "passportNo"
             has("applicant", "candidate", "full name", "name", "নাম") -> if (has("bangla", "বাংলা")) "nameBn" else "nameEn"
             else -> null
