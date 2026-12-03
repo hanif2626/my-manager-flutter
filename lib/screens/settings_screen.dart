@@ -290,8 +290,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             icon: Icons.auto_fix_high,
             iconColor: AppTheme.accent,
             title: 'Autofill চালু করো',
-            subtitle: 'অন্য অ্যাপ/ব্রাউজারের লগইন ফর্মে My Manager থেকে পাসওয়ার্ড সাজেস্ট হবে — '
-                'Android-এর নিজস্ব সেটিংস পেজ খুলবে',
+            subtitle: 'Android সেটিংসে "My Manager Autofill (শুধু সেভ করা)" বাছুন — '
+                'লগইন ও চাকরির ফর্মের সাজেশন এই সার্ভিস দিয়েই আসবে',
             trailing: Icon(Icons.chevron_right, color: AppTheme.textMuted),
             onTap: () async {
               try {

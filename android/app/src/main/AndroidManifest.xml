@@ -230,10 +230,16 @@
              tools:replace manifest-merge override on the plugin's own
              component, not a second competing <service> block. -->
 
+        <!-- প্লাগইনের নিজের সার্ভিসটা Settings-এ আলাদা করে বাছা যাবে না: ওটা বাছলে
+             ছাঁকনি আর চাকরির ফর্মের প্রোফাইল সাজেশন বাইপাস হয়ে যায়। Filtered সার্ভিস
+             ভেতরে প্লাগইনের ক্লাসটাকেই delegate হিসেবে ডাকে, তাই লগইন অটোফিল থাকে। -->
+        <service
+            android:name="com.keevault.flutter_autofill_service.FlutterAutofillService"
+            tools:node="remove" />
+
         <!-- "My Manager Autofill (শুধু সেভ করা)": প্লাগইনের সার্ভিসের সামনের ছাঁকনি। সাধারণ টেক্সটবক্সে
-             চিপ দেখায় না; লগইন ফর্ম বা সেভ করা সাইট/অ্যাপে প্লাগইনকে ডাকে। এটা আলাদা এন্ট্রি —
-             ফোনের Settings > Autofill service থেকে এটা বাছলে চালু হয়; আগেরটা (Flutter Autofill
-             Service) যেমন ছিল তেমনই থাকে, চাইলে ফিরে যাওয়া যায়। -->
+             চিপ দেখায় না; লগইন ফর্ম বা সেভ করা সাইট/অ্যাপে প্লাগইনকে ডাকে। ফোনের
+             Settings > Autofill service থেকে এটাই বাছতে হবে। -->
         <service
             android:name=".FilteredAutofillService"
             android:label="My Manager Autofill (শুধু সেভ করা)"

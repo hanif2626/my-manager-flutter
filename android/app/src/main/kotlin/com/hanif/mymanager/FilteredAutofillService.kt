@@ -41,8 +41,11 @@ class FilteredAutofillService : AutofillService() {
     override fun onCreate() {
         super.onCreate()
         try {
+            val knownPlugin = "com.keevault.flutter_autofill_service.FlutterAutofillService"
             val probe = Intent(SERVICE_INTERFACE).setPackage(packageName)
-            val target = packageManager.queryIntentServices(probe, 0)
+            val target = knownPlugin.takeIf {
+                runCatching { Class.forName(it, false, classLoader) }.isSuccess
+            } ?: packageManager.queryIntentServices(probe, 0)
                 .map { it.serviceInfo.name }
                 .firstOrNull { it != FilteredAutofillService::class.java.name }
             if (target == null) {
@@ -119,12 +122,22 @@ class FilteredAutofillService : AutofillService() {
 
     private fun profileFillResponse(request: FillRequest): FillResponse? {
         val prefs = getSharedPreferences("FlutterSharedPreferences", MODE_PRIVATE)
-        if (!prefs.getBoolean("flutter.af_job_profile", true)) return null
-        val keysJson = prefs.getString("flutter.af_profile_keys", null) ?: return null
+        if (!prefs.getBoolean("flutter.af_job_profile", true)) {
+            Log.i(TAG, "profile: toggle off")
+            return null
+        }
+        val keysJson = prefs.getString("flutter.af_profile_keys", null)
+        if (keysJson == null) {
+            Log.i(TAG, "profile: no published profile keys")
+            return null
+        }
         val available = mutableSetOf<String>()
         val arr = JSONArray(keysJson)
         for (i in 0 until arr.length()) arr.optString(i).takeIf { it.isNotBlank() }?.let { available.add(it) }
-        if (available.isEmpty()) return null
+        if (available.isEmpty()) {
+            Log.i(TAG, "profile: profile keys empty")
+            return null
+        }
 
         val structure = request.fillContexts.last().structure
         val scan = Scan()
@@ -133,9 +146,10 @@ class FilteredAutofillService : AutofillService() {
         for (i in 0 until structure.windowNodeCount) {
             walkProfile(structure.getWindowNodeAt(i).rootViewNode, scan, fields, available, state)
         }
-        if (scan.hasPassword) return null // লগইন ফর্ম — পুরনো পথ
         val distinct = fields.map { it.key }.distinct()
         val isTeletalk = scan.domains.any { it.contains("teletalk.com.bd") }
+        Log.i(TAG, "profile: domains=${scan.domains} fields=${fields.size} distinct=${distinct.size} keys=$distinct hasPassword=${scan.hasPassword} teletalk=$isTeletalk")
+        if (scan.hasPassword) return null // লগইন ফর্ম — পুরনো পথ
         if (distinct.size < 2 && !(isTeletalk && distinct.isNotEmpty())) return null
 
         val ids = ArrayList(fields.map { it.id })
@@ -160,15 +174,15 @@ class FilteredAutofillService : AutofillService() {
             setAuthentication(pending.intentSender)
             if (Build.VERSION.SDK_INT >= 30) {
                 try {
-                    val spec = android.widget.inline.InlinePresentationSpec.Builder(
-                        android.util.Size(0, 0),
-                        android.util.Size(1000, 100)
-                    ).setStyle(Bundle()).build()
-                    val ui = androidx.autofill.inline.v1.InlineSuggestionUi.newContentBuilder(pending)
-                        .setTitle("আবেদন প্রোফাইল দিয়ে পূরণ")
-                        .build()
-                    setInlinePresentation(
-                        android.service.autofill.InlinePresentation(ui.slice, spec, false))
+                    val inlineSpecs = request.inlineSuggestionsRequest?.inlinePresentationSpecs
+                    val spec = inlineSpecs?.firstOrNull()
+                    if (spec != null) {
+                        val ui = androidx.autofill.inline.v1.InlineSuggestionUi.newContentBuilder(pending)
+                            .setTitle("আবেদন প্রোফাইল দিয়ে পূরণ")
+                            .build()
+                        setInlinePresentation(
+                            android.service.autofill.InlinePresentation(ui.slice, spec, false))
+                    }
                 } catch (e: Throwable) { Log.e(TAG, "inline presentation failed", e) }
             }
         }.build()
@@ -206,11 +220,13 @@ class FilteredAutofillService : AutofillService() {
         if (classify(node) == Kind.PASSWORD) scan.hasPassword = true
         node.webDomain?.takeIf { it.isNotBlank() }?.let { scan.domains.add(it) }
         val nodeText = node.text?.toString()?.trim().orEmpty()
+        val descText = node.contentDescription?.toString()?.trim().orEmpty()
         val tag = node.htmlInfo?.tag?.lowercase().orEmpty()
-        val isLabelNode = nodeText.isNotBlank() &&
-            node.autofillType == android.view.View.AUTOFILL_TYPE_NONE &&
+        val labelText = nodeText.ifBlank { descText }
+        val isLabelNode = labelText.isNotBlank() &&
+            node.autofillId == null &&
             tag !in setOf("input", "select", "textarea", "button")
-        if (isLabelNode) updateProfileContext(nodeText, state)
+        if (isLabelNode) updateProfileContext(labelText, state)
         val id = node.autofillId
         if (id != null && node.autofillType != android.view.View.AUTOFILL_TYPE_NONE) {
             var key = profileKey(node, state)
@@ -239,10 +255,13 @@ class FilteredAutofillService : AutofillService() {
         val sb = StringBuilder()
         n.autofillHints?.forEach { sb.append(it).append(' ') }
         n.htmlInfo?.attributes?.forEach { p ->
-            sb.append(p.first ?: "").append('=').append(p.second ?: "").append(' ')
+            // Attribute-এর নাম (name=, id=) নয়, মানটাই দরকার — নইলে সব ঘরেই
+            // "name" শব্দটা মিলে গিয়ে ভুল চেনা হয়।
+            sb.append(p.second ?: "").append(' ')
         }
         sb.append(n.idEntry ?: "").append(' ')
         sb.append(n.hint ?: "").append(' ')
+        sb.append(n.contentDescription ?: "").append(' ')
         sb.append(state.lastLabel).append(' ')
         val h = sb.toString().lowercase()
         if (h.isBlank()) return null
@@ -311,7 +330,7 @@ class FilteredAutofillService : AutofillService() {
             has("marital", "বৈবাহিক") -> "maritalStatus"
             has("departmental", "বিভাগীয়") -> "departmentalStatus"
             has("passport", "পাসপোর্ট") -> "passportNo"
-            has("applicant", "full name", "name", "নাম") -> if (has("bangla", "বাংলা")) "nameBn" else "nameEn"
+            has("applicant", "candidate", "full name", "name", "নাম") -> if (has("bangla", "বাংলা")) "nameBn" else "nameEn"
             else -> null
         }
     }
