@@ -108,52 +108,70 @@ class AutofillActivity : FlutterFragmentActivity() {
         val nodeIndices = intent.getIntArrayExtra(
             FilteredAutofillService.EXTRA_PROFILE_NODE_INDEX) ?: IntArray(0)
         val fromAssist = assistIds()
-        val ids: List<AutofillId> = if (nodeIndices.isNotEmpty() && fromAssist.isNotEmpty() &&
+        val assistMapped: List<AutofillId> = if (nodeIndices.isNotEmpty() && fromAssist.isNotEmpty() &&
             nodeIndices.all { it in fromAssist.indices }) {
             nodeIndices.map { fromAssist[it] }
-        } else parcelIds
-        val idSource = if (ids !== parcelIds && ids.isNotEmpty()) "assist" else "parcel"
+        } else emptyList()
         val keys = intent.getStringArrayListExtra(
             FilteredAutofillService.EXTRA_PROFILE_KEYS) ?: arrayListOf()
+        // Parcel ID-ই মূল: এগুলোই authenticated dataset-এ ছিল। Assist থেকে
+        // index ধরে বানানো ID traversal বদলালে ভুল ঘরে যেতে পারে, তাই সেটা
+        // শুধু parcel না মিললে fallback এবং মিল যাচাইয়ের জন্য।
+        val ids: List<AutofillId> = if (parcelIds.size == keys.size && parcelIds.isNotEmpty()) {
+            parcelIds
+        } else assistMapped
+        val idSource = if (ids === parcelIds) "parcel" else "assist"
+        val assistMatch = if (parcelIds.size == assistMapped.size) {
+            parcelIds.zip(assistMapped).count { (a, b) -> a == b }
+        } else 0
         val dates = intent.getBooleanArrayExtra(
             FilteredAutofillService.EXTRA_PROFILE_DATES) ?: BooleanArray(0)
         val types = intent.getIntArrayExtra(
             FilteredAutofillService.EXTRA_PROFILE_TYPES) ?: IntArray(0)
         val options = intent.getStringArrayListExtra(
             FilteredAutofillService.EXTRA_PROFILE_OPTIONS) ?: arrayListOf()
-        Log.i(TAG, "complete: ids=${ids.size} keys=${keys.size} values=${values.size} types=${types.size} source=$idSource assist=${fromAssist.size} parcel=${parcelIds.size}")
+        val tags = intent.getStringArrayListExtra(
+            FilteredAutofillService.EXTRA_PROFILE_TAGS) ?: arrayListOf()
+        Log.i(TAG, "complete: ids=${ids.size} keys=${keys.size} values=${values.size} types=${types.size} source=$idSource assist=${fromAssist.size} parcel=${parcelIds.size} assistMatch=$assistMatch")
         if (ids.isEmpty() || ids.size != keys.size) {
             Log.i(TAG, "complete: cancel ids/keys mismatch")
-            saveDiag("ব্যর্থ: ঘরের ID মেলেনি (ids=${ids.size}, keys=${keys.size}, assist=${fromAssist.size}, parcel=${parcelIds.size})")
+            saveDiag("ব্যর্থ: ঘরের ID মেলেনি (ids=${ids.size}, keys=${keys.size}, assist=${fromAssist.size}, parcel=${parcelIds.size}, assistMatch=$assistMatch)")
             setResult(Activity.RESULT_CANCELED)
             finish()
             return
         }
         var filled = 0
+        var textFilled = 0
+        var listFilled = 0
+        var dateFilled = 0
+        var skipped = 0
         val presentation = RemoteViews(packageName, android.R.layout.simple_list_item_1).apply {
             setTextViewText(android.R.id.text1, "আবেদন প্রোফাইল")
         }
         val dataset = Dataset.Builder(presentation).apply {
             for (i in ids.indices) {
                 val key = keys[i]
-                val v = values[key]?.takeIf { it.isNotBlank() } ?: continue
+                val v = values[key]?.takeIf { it.isNotBlank() }
+                if (v == null) { skipped++; continue }
                 val isDate = i < dates.size && dates[i]
                 val type = if (i < types.size) types[i] else View.AUTOFILL_TYPE_TEXT
+                val tag = if (i < tags.size) tags[i].lowercase() else ""
                 val opts = if (i < options.size && options[i].isNotEmpty())
                     options[i].split("\u0001") else emptyList()
+                val isListField = type == View.AUTOFILL_TYPE_LIST || opts.isNotEmpty() || tag == "select"
                 when {
                     isDate || type == View.AUTOFILL_TYPE_DATE -> {
                         if (key == "dob" && dobMillis != null) {
-                            setValue(ids[i], AutofillValue.forDate(dobMillis)); filled++
+                            setValue(ids[i], AutofillValue.forDate(dobMillis)); filled++; dateFilled++
                         } else {
-                            Log.i(TAG, "complete: skip date key=$key")
+                            skipped++; Log.i(TAG, "complete: skip date key=$key")
                         }
                     }
-                    type == View.AUTOFILL_TYPE_LIST || opts.isNotEmpty() -> {
-                        // ড্রপডাউনে শুধু list মানই যায়; অপশন না পেলে text বসালে
-                        // Chrome পুরো dataset ফেলতে পারে, তাই তখন ঘরটা বাদ।
+                    isListField -> {
+                        // ড্রপডাউনে শুধু list মানই যায়; অপশন না পেলে বা মিল না হলে
+                        // text বসালে Chrome পুরো dataset ফেলতে পারে, তাই ঘরটা বাদ।
                         if (opts.isEmpty()) {
-                            Log.i(TAG, "complete: skip list without options key=$key")
+                            skipped++; Log.i(TAG, "complete: skip list without options key=$key tag=$tag type=$type")
                             continue
                         }
                         val yesNo = opts.any { it.equals("Yes", true) } && opts.any { it.equals("No", true) }
@@ -172,21 +190,26 @@ class AutofillActivity : FlutterFragmentActivity() {
                                     it.contains(v, ignoreCase = true) || v.contains(it, ignoreCase = true)
                                 }.takeIf { it >= 0 }
                         }
-                        if (idx != null) {
-                            setValue(ids[i], AutofillValue.forList(idx)); filled++
+                        if (idx != null && idx in opts.indices) {
+                            setValue(ids[i], AutofillValue.forList(idx)); filled++; listFilled++
                         } else {
-                            Log.i(TAG, "complete: skip list no match key=$key")
+                            skipped++; Log.i(TAG, "complete: skip list no match key=$key")
                         }
                     }
                     type == View.AUTOFILL_TYPE_TOGGLE -> {
-                        Log.i(TAG, "complete: skip toggle key=$key")
+                        skipped++; Log.i(TAG, "complete: skip toggle key=$key")
                     }
-                    else -> { setValue(ids[i], AutofillValue.forText(v)); filled++ }
+                    type == View.AUTOFILL_TYPE_TEXT -> {
+                        setValue(ids[i], AutofillValue.forText(v)); filled++; textFilled++
+                    }
+                    else -> {
+                        skipped++; Log.i(TAG, "complete: skip unknown type key=$key type=$type tag=$tag")
+                    }
                 }
             }
         }.build()
-        Log.i(TAG, "complete: filled=$filled")
-        saveDiag("শেষ চেষ্টা: ${filled}টি ঘরে মান পাঠানো হয়েছে (মোট ঘর ${ids.size}, মান ${values.size}, ID উৎস $idSource)")
+        Log.i(TAG, "complete: filled=$filled text=$textFilled list=$listFilled date=$dateFilled skipped=$skipped")
+        saveDiag("শেষ চেষ্টা: ${filled}টি ঘরে মান পাঠানো হয়েছে (text $textFilled, list $listFilled, date $dateFilled, বাদ $skipped, মোট ঘর ${ids.size}, মান ${values.size}, ID $idSource, assistMatch $assistMatch)")
         if (filled == 0) {
             setResult(Activity.RESULT_CANCELED)
             finish()

@@ -65,6 +65,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Future<void> _loadAutofillPrefs() async {
     try {
+      await SettingsService.reload();
       _autofillOnlySaved = SettingsService.getBool('af_only_saved', defaultValue: true);
       _autofillJobProfile = SettingsService.getBool('af_job_profile', defaultValue: true);
       _afLastFill = SettingsService.getString('af_last_fill');

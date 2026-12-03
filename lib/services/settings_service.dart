@@ -7,6 +7,10 @@ class SettingsService {
     _prefs = await SharedPreferences.getInstance();
   }
 
+  static Future<void> reload() async {
+    await _p.reload();
+  }
+
   static SharedPreferences get _p {
     assert(_prefs != null, 'SettingsService.init() must be called first');
     return _prefs!;
