@@ -73,6 +73,8 @@ dependencies {
     implementation 'androidx.appcompat:appcompat:1.6.1'
     // ScreenTimeWorker (স্ক্রিন টাইম সতর্কবার্তা) — প্রজেক্টের জোর-করা ভার্সনের সাথে মেলানো
     implementation 'androidx.work:work-runtime-ktx:2.8.1'
+    // Inline autofill suggestion UI (FilteredAutofillService job-profile chip in Chrome)
+    implementation 'androidx.autofill:autofill:1.1.0'
 }
 
 // workmanager and home_widget each pull in a different version of

@@ -161,14 +161,14 @@ class FilteredAutofillService : AutofillService() {
             if (Build.VERSION.SDK_INT >= 30) {
                 try {
                     val spec = android.widget.inline.InlinePresentationSpec.Builder(
-                        android.widget.inline.InlinePresentationSpec.Size(0, 0),
-                        android.widget.inline.InlinePresentationSpec.Size(1000, 100)
+                        android.util.Size(0, 0),
+                        android.util.Size(1000, 100)
                     ).setStyle(Bundle()).build()
-                    val ui = android.widget.inline.InlineSuggestionUi.newContentBuilder(pending)
+                    val ui = androidx.autofill.inline.v1.InlineSuggestionUi.newContentBuilder(pending)
                         .setTitle("আবেদন প্রোফাইল দিয়ে পূরণ")
                         .build()
                     setInlinePresentation(
-                        android.service.autofill.InlinePresentation(ui.content, spec, false))
+                        android.service.autofill.InlinePresentation(ui.slice, spec, false))
                 } catch (e: Throwable) { Log.e(TAG, "inline presentation failed", e) }
             }
         }.build()
