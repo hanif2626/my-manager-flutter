@@ -165,9 +165,14 @@ class FilteredAutofillService : AutofillService() {
             putExtra(EXTRA_PROFILE_TYPES, types)
             putStringArrayListExtra(EXTRA_PROFILE_OPTIONS, options)
         }
+        // FLAG_MUTABLE আবশ্যক: সিস্টেম authentication-এর fill-in extras
+        // (auth id/assist structure) এই PendingIntent-এ যোগ করে; immutable
+        // হলে সেই extras পড়ে না, ফলে প্রিভিউ খুললেও ফলাফল autofill
+        // ফ্রেমওয়ার্কে পৌঁছায় না — একটা ঘরও পূরণ হয় না। প্রতি রিকোয়েস্টে
+        // আলাদা requestCode, যাতে পরের রিকোয়েস্ট আগের extras বদলে না দেয়।
         val pending = PendingIntent.getActivity(
-            this, 4211, intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            this, (System.nanoTime() and 0x7fffffff).toInt(), intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
         )
         val presentation = RemoteViews(packageName, android.R.layout.simple_list_item_1).apply {
             setTextViewText(android.R.id.text1, "আবেদন প্রোফাইল দিয়ে পূরণ")

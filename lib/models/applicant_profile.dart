@@ -197,7 +197,7 @@ class ApplicantProfile {
         'hscYear': years,
         'gradYear': years,
         'mastersYear': years,
-        'gradExam': ['Honors', 'B.Sc Engineering', 'B.Sc in Agricultural Science', 'M.B.B.S./B.D.S'],
+        'gradExam': ['Honors', 'Pass Course', 'B.Sc Engineering', 'B.Sc in Agricultural Science', 'M.B.B.S./B.D.S'],
         'mastersExam': ['M.A', 'M.S.S', 'M.Sc', 'M.Com', 'M.B.A', 'L.L.M', 'Kamil', 'Masters Equivalent'],
         'gradUniversity': universities,
         'mastersUniversity': universities,
