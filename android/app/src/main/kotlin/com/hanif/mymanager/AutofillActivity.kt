@@ -1,6 +1,7 @@
 package com.hanif.mymanager
 
 import android.app.Activity
+import android.app.assist.AssistStructure
 import android.content.Intent
 import android.os.Build
 import android.service.autofill.Dataset
@@ -69,8 +70,49 @@ class AutofillActivity : FlutterFragmentActivity() {
         }
     }
 
+    /** সিস্টেমের দেওয়া AssistStructure থেকে ঘরগুলোর AutofillId আবার বের করা।
+     *  Parcel হয়ে আসা ID Chrome-এর বর্তমান structure-এর সাথে না মিললে
+     *  ফিল নীরবে ব্যর্থ হয়; তাই structure-এর ID-ই অগ্রাধিকার পায়। */
+    private fun assistIds(): List<AutofillId> {
+        val structure = try {
+            if (Build.VERSION.SDK_INT >= 33) {
+                intent.getParcelableExtra(
+                    AutofillManager.EXTRA_ASSIST_STRUCTURE, AssistStructure::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                intent.getParcelableExtra(AutofillManager.EXTRA_ASSIST_STRUCTURE)
+            }
+        } catch (e: Throwable) { Log.e(TAG, "assist structure read failed", e); null }
+        if (structure == null) return emptyList()
+        val out = mutableListOf<AutofillId>()
+        fun walk(node: AssistStructure.ViewNode) {
+            val id = node.autofillId
+            if (id != null && node.autofillType != View.AUTOFILL_TYPE_NONE) out.add(id)
+            for (i in 0 until node.childCount) walk(node.getChildAt(i))
+        }
+        for (i in 0 until structure.windowNodeCount) {
+            walk(structure.getWindowNodeAt(i).rootViewNode)
+        }
+        return out
+    }
+
+    private fun saveDiag(text: String) {
+        try {
+            getSharedPreferences("FlutterSharedPreferences", MODE_PRIVATE)
+                .edit().putString("flutter.af_last_fill", text).apply()
+        } catch (e: Throwable) { Log.e(TAG, "diag save failed", e) }
+    }
+
     private fun completeProfileFill(values: Map<String, String>, dobMillis: Long?) {
-        val ids = profileIds()
+        val parcelIds = profileIds()
+        val nodeIndices = intent.getIntArrayExtra(
+            FilteredAutofillService.EXTRA_PROFILE_NODE_INDEX) ?: IntArray(0)
+        val fromAssist = assistIds()
+        val ids: List<AutofillId> = if (nodeIndices.isNotEmpty() && fromAssist.isNotEmpty() &&
+            nodeIndices.all { it in fromAssist.indices }) {
+            nodeIndices.map { fromAssist[it] }
+        } else parcelIds
+        val idSource = if (ids !== parcelIds && ids.isNotEmpty()) "assist" else "parcel"
         val keys = intent.getStringArrayListExtra(
             FilteredAutofillService.EXTRA_PROFILE_KEYS) ?: arrayListOf()
         val dates = intent.getBooleanArrayExtra(
@@ -79,9 +121,10 @@ class AutofillActivity : FlutterFragmentActivity() {
             FilteredAutofillService.EXTRA_PROFILE_TYPES) ?: IntArray(0)
         val options = intent.getStringArrayListExtra(
             FilteredAutofillService.EXTRA_PROFILE_OPTIONS) ?: arrayListOf()
-        Log.i(TAG, "complete: ids=${ids.size} keys=${keys.size} values=${values.size} types=${types.size}")
+        Log.i(TAG, "complete: ids=${ids.size} keys=${keys.size} values=${values.size} types=${types.size} source=$idSource assist=${fromAssist.size} parcel=${parcelIds.size}")
         if (ids.isEmpty() || ids.size != keys.size) {
             Log.i(TAG, "complete: cancel ids/keys mismatch")
+            saveDiag("ব্যর্থ: ঘরের ID মেলেনি (ids=${ids.size}, keys=${keys.size}, assist=${fromAssist.size}, parcel=${parcelIds.size})")
             setResult(Activity.RESULT_CANCELED)
             finish()
             return
@@ -143,6 +186,7 @@ class AutofillActivity : FlutterFragmentActivity() {
             }
         }.build()
         Log.i(TAG, "complete: filled=$filled")
+        saveDiag("শেষ চেষ্টা: ${filled}টি ঘরে মান পাঠানো হয়েছে (মোট ঘর ${ids.size}, মান ${values.size}, ID উৎস $idSource)")
         if (filled == 0) {
             setResult(Activity.RESULT_CANCELED)
             finish()

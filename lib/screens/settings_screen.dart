@@ -37,6 +37,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       MethodChannel('com.hanif.mymanager/autofill_status');
   bool? _autofillIsOurs;
   int? _chromeThirdParty;
+  String? _afLastFill;
 
   @override
   void initState() {
@@ -66,6 +67,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     try {
       _autofillOnlySaved = SettingsService.getBool('af_only_saved', defaultValue: true);
       _autofillJobProfile = SettingsService.getBool('af_job_profile', defaultValue: true);
+      _afLastFill = SettingsService.getString('af_last_fill');
     } catch (_) {}
     try {
       final prefs = await AutofillService().preferences;
@@ -91,19 +93,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   String get _chromeAutofillSubtitle {
+    final diag = (_afLastFill != null && _afLastFill!.isNotEmpty)
+        ? '\n$_afLastFill'
+        : '';
     if (_autofillIsOurs == false) {
       return 'Android-এ My Manager সার্ভিস বাছা নেই — আগে উপরের টাইলে '
-          '"My Manager Autofill (শুধু সেভ করা)" বাছুন, তারপর এখানে Chrome-এরটা চালু করুন';
+          '"My Manager Autofill (শুধু সেভ করা)" বাছুন, তারপর এখানে Chrome-এরটা চালু করুন$diag';
     }
     if (_chromeThirdParty == 1) {
-      return 'Chrome তৃতীয়-পক্ষ অটোফিল মোডে আছে — Chrome-এর ফর্মে My Manager সাজেশন আসার কথা';
+      return 'Chrome তৃতীয়-পক্ষ অটোফিল মোডে আছে — Chrome-এর ফর্মে My Manager সাজেশন আসার কথা$diag';
     }
     if (_chromeThirdParty == 0) {
       return 'Chrome এখন Google-এর সাজেশন দেখাচ্ছে — ট্যাপ করে '
-          '"Autofill using another service" বাছুন, নইলে Chrome-এ My Manager আসবে না';
+          '"Autofill using another service" বাছুন, নইলে Chrome-এ My Manager আসবে না$diag';
     }
     return 'ট্যাপ করে Chrome Settings-এ "Autofill using another service" বাছুন — '
-        'নইলে Chrome-এ My Manager সাজেশন আসবে না';
+        'নইলে Chrome-এ My Manager সাজেশন আসবে না$diag';
   }
 
   Future<void> _setAutofillSaving(bool v) async {
