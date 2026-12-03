@@ -127,8 +127,9 @@ class FilteredAutofillService : AutofillService() {
         val structure = request.fillContexts.last().structure
         val scan = Scan()
         val fields = mutableListOf<ProfileField>()
+        val state = ProfileScanState()
         for (i in 0 until structure.windowNodeCount) {
-            walkProfile(structure.getWindowNodeAt(i).rootViewNode, scan, fields, available)
+            walkProfile(structure.getWindowNodeAt(i).rootViewNode, scan, fields, available, state)
         }
         if (scan.hasPassword) return null // লগইন ফর্ম — পুরনো পথ
         val distinct = fields.map { it.key }.distinct()
@@ -158,19 +159,49 @@ class FilteredAutofillService : AutofillService() {
         return FillResponse.Builder().addDataset(dataset).build()
     }
 
+    private class ProfileScanState {
+        var lastLabel: String = ""
+        var sectionPermanent: Boolean = false
+        var eduContext: String? = null
+    }
+
+    private fun updateProfileContext(text: String, state: ProfileScanState) {
+        val t = text.lowercase()
+        when {
+            t.contains("permanent address") || t.contains("স্থায়ী ঠিকানা") || t.contains("স্থায়ী ঠিকানা") ->
+                state.sectionPermanent = true
+            t.contains("present address") || t.contains("বর্তমান ঠিকানা") ->
+                state.sectionPermanent = false
+        }
+        when {
+            t.contains("masters") || t.contains("মাস্টার্স") -> state.eduContext = "masters"
+            t.contains("graduation") || t.contains("স্নাতক") -> state.eduContext = "grad"
+            t.contains("hsc") || t.contains("higher secondary") -> state.eduContext = "hsc"
+            t.contains("ssc") || t.contains("secondary") -> state.eduContext = "ssc"
+            t.contains("job experience") || t.contains("other qualification") ||
+                t.contains("verification") -> state.eduContext = null
+        }
+        if (text.length in 2..90) state.lastLabel = text
+    }
+
     private fun walkProfile(node: AssistStructure.ViewNode, scan: Scan,
-                            out: MutableList<ProfileField>, available: Set<String>) {
+                            out: MutableList<ProfileField>, available: Set<String>,
+                            state: ProfileScanState) {
         if (classify(node) == Kind.PASSWORD) scan.hasPassword = true
+        val nodeText = node.text?.toString()?.trim().orEmpty()
+        if (nodeText.isNotBlank() && node.autofillId == null) updateProfileContext(nodeText, state)
         val id = node.autofillId
         if (id != null && node.autofillType != android.view.View.AUTOFILL_TYPE_NONE) {
-            val key = profileKey(node)
+            var key = profileKey(node, state)
+            if (key == "presentDistrict" && key !in available && "district" in available) key = "district"
+            if (key == "permanentDistrict" && key !in available && "district" in available) key = "district"
             if (key != null && key in available && out.none { it.id == id }) {
                 val opts = if (node.autofillType == android.view.View.AUTOFILL_TYPE_LIST)
                     (node.autofillOptions?.map { it.toString() } ?: emptyList()) else emptyList()
                 out.add(ProfileField(id, key, isDateField(node), opts))
             }
         }
-        for (i in 0 until node.childCount) walkProfile(node.getChildAt(i), scan, out, available)
+        for (i in 0 until node.childCount) walkProfile(node.getChildAt(i), scan, out, available, state)
     }
 
     private fun isDateField(n: AssistStructure.ViewNode): Boolean {
@@ -183,7 +214,7 @@ class FilteredAutofillService : AutofillService() {
     }
 
     /** ঘরের hint/id/html নাম দেখে প্রোফাইলের কোন তথ্য বসবে তা বোঝে। */
-    private fun profileKey(n: AssistStructure.ViewNode): String? {
+    private fun profileKey(n: AssistStructure.ViewNode, state: ProfileScanState): String? {
         val sb = StringBuilder()
         n.autofillHints?.forEach { sb.append(it).append(' ') }
         n.htmlInfo?.attributes?.forEach { p ->
@@ -191,6 +222,7 @@ class FilteredAutofillService : AutofillService() {
         }
         sb.append(n.idEntry ?: "").append(' ')
         sb.append(n.hint ?: "").append(' ')
+        sb.append(state.lastLabel).append(' ')
         val h = sb.toString().lowercase()
         if (h.isBlank()) return null
 
@@ -201,9 +233,11 @@ class FilteredAutofillService : AutofillService() {
         // শিক্ষা (SSC/HSC/স্নাতক/মাস্টার্স) — নামের আগেই, নইলে ভুল মিল হবে
         val edu = when {
             has("masters", "master") -> "masters"
-            has("ssc", "secondary") -> "ssc"
             has("hsc", "higher secondary") -> "hsc"
-            has("graduation", "honours", "honors", "bachelor", "degree") -> "grad"
+            has("ssc", "secondary") -> "ssc"
+            has("graduation", "honours", "honors", "bachelor") -> "grad"
+            state.eduContext != null -> state.eduContext
+            has("degree") -> "grad"
             else -> null
         }
         if (edu != null) {
@@ -232,7 +266,7 @@ class FilteredAutofillService : AutofillService() {
                 else -> null
             }
         }
-        val permanent = has("permanent", "স্থায়ী")
+        val permanent = has("permanent", "স্থায়ী", "স্থায়ী") || state.sectionPermanent
         return when {
             has("father", "পিতা") -> if (has("bangla", "বাংলা")) "fatherBn" else "fatherEn"
             has("mother", "মাতা") -> if (has("bangla", "বাংলা")) "motherBn" else "motherEn"
@@ -246,11 +280,7 @@ class FilteredAutofillService : AutofillService() {
             has("post code", "postcode", "postal code", "পোস্ট কোড") -> if (permanent) "permanentPostCode" else "presentPostCode"
             has("upazila", "thana", "উপজেলা", "থানা") -> if (permanent) "permanentUpazila" else "presentUpazila"
             has("village", "road", "house", "গ্রাম") -> if (permanent) "permanentVillage" else "presentVillage"
-            has("district", "জেলা") -> when {
-                permanent -> "permanentDistrict"
-                has("present", "current", "বর্তমান") -> "presentDistrict"
-                else -> "district"
-            }
+            has("district", "জেলা") -> if (permanent) "permanentDistrict" else "presentDistrict"
             permanent -> "permanentAddress"
             has("present address", "current address", "mailing address", "address", "ঠিকানা") -> "presentAddress"
             has("gender", "sex", "লিঙ্গ") -> "gender"
