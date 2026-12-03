@@ -355,6 +355,7 @@ class FilteredAutofillService : AutofillService() {
             has("nationality", "জাতীয়তা") -> "nationality"
             has("quota", "কোটা") -> "quota"
             has("marital", "বৈবাহিক") -> "maritalStatus"
+            has("spouse", "husband", "wife", "স্বামী", "স্ত্রী") -> "spouseName"
             has("departmental", "বিভাগীয়") -> "departmentalStatus"
             has("proficiency", "word processing") -> "otherQual1"
             has("typing speed") -> "otherQual2"

@@ -68,6 +68,7 @@ class ApplicantProfile {
     ProfileField('birthReg', 'জন্মনিবন্ধন নম্বর (NID না থাকলে)', ''),
     ProfileField('quota', 'কোটা (থাকলে)', 'Not Applicable / Child of Freedom Fighter / Physically Challenged / Ethnic Minority'),
     ProfileField('maritalStatus', 'বৈবাহিক অবস্থা', 'Single / Married / Other'),
+    ProfileField('spouseName', 'স্বামী/স্ত্রীর নাম (বিবাহিত হলে)', ''),
     ProfileField('departmentalStatus', 'বিভাগীয় অবস্থা', 'Not Applicable / Govt. Employee / Departmental Candidate'),
     ProfileField('passportNo', 'পাসপোর্ট নম্বর (থাকলে)', ''),
     ProfileField('presentCareOf', 'বর্তমান ঠিকানা — প্রযত্নে (Care of)', ''),

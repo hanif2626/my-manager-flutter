@@ -443,6 +443,7 @@ class _ApplicantProfileScreenState extends State<ApplicantProfileScreen> {
                     _yesNoNumber('birthReg', 'Birth Registration', 'Birth Registration Number'),
                     _yesNoNumber('passportNo', 'Passport ID', 'Passport Number'),
                     _field('maritalStatus', 'Marital Status', 'Select'),
+                    _field('spouseName', 'Spouse Name', 'Spouse Name'),
                     _field('mobile', 'Mobile Number', 'Mobile Number'),
                     Padding(
                       padding: const EdgeInsets.only(bottom: 12),
