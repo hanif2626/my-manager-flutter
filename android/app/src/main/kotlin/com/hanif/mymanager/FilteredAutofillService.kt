@@ -20,6 +20,9 @@ import android.service.autofill.SaveRequest
 import android.text.InputType
 import android.util.Log
 import org.json.JSONArray
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * flutter_autofill_service-এর আসল সার্ভিসের সামনে বসা "ছাঁকনি"।
@@ -120,6 +123,14 @@ class FilteredAutofillService : AutofillService() {
 
     private class ProfileField(val id: AutofillId, val key: String, val isDate: Boolean, val options: List<String>, val type: Int, val nodeIndex: Int, val tag: String)
 
+    private fun saveDiag(text: String) {
+        try {
+            val time = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
+            getSharedPreferences("FlutterSharedPreferences", MODE_PRIVATE)
+                .edit().putString("flutter.af_last_fill", "সময় $time — $text").apply()
+        } catch (e: Throwable) { Log.e(TAG, "diag save failed", e) }
+    }
+
     private fun profileFillResponse(request: FillRequest): FillResponse? {
         val prefs = getSharedPreferences("FlutterSharedPreferences", MODE_PRIVATE)
         if (!prefs.getBoolean("flutter.af_job_profile", true)) {
@@ -160,6 +171,7 @@ class FilteredAutofillService : AutofillService() {
         val tags = ArrayList(fields.map { it.tag })
         val nodeIndices = IntArray(fields.size) { fields[it].nodeIndex }
         Log.i(TAG, "profile: fieldTypes=${fields.map { "${it.key}:${it.type}:${it.tag}:${it.options.size}" }}")
+        saveDiag("সাজেশন তৈরি (ঘর ${fields.size}, আলাদা ${distinct.size})")
         val intent = Intent(this, AutofillActivity::class.java).apply {
             putParcelableArrayListExtra(EXTRA_PROFILE_IDS, ids)
             putStringArrayListExtra(EXTRA_PROFILE_KEYS, keys)

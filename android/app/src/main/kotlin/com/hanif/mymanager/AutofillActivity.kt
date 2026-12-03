@@ -15,6 +15,9 @@ import io.flutter.embedding.android.FlutterActivityLaunchConfigs
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * অন্য অ্যাপের (Chrome, Facebook...) লগইন ফর্মের উপর দিয়ে খুলবে এমন আলাদা
@@ -98,8 +101,9 @@ class AutofillActivity : FlutterFragmentActivity() {
 
     private fun saveDiag(text: String) {
         try {
+            val time = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
             getSharedPreferences("FlutterSharedPreferences", MODE_PRIVATE)
-                .edit().putString("flutter.af_last_fill", text).apply()
+                .edit().putString("flutter.af_last_fill", "সময় $time — $text").apply()
         } catch (e: Throwable) { Log.e(TAG, "diag save failed", e) }
     }
 
