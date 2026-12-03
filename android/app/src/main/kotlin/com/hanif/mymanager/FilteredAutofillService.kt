@@ -5,6 +5,8 @@ import android.app.assist.AssistStructure
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
+import android.os.Build
+import android.os.Bundle
 import android.os.CancellationSignal
 import android.service.autofill.AutofillService
 import android.service.autofill.Dataset
@@ -133,7 +135,8 @@ class FilteredAutofillService : AutofillService() {
         }
         if (scan.hasPassword) return null // লগইন ফর্ম — পুরনো পথ
         val distinct = fields.map { it.key }.distinct()
-        if (distinct.size < 2) return null // একটা ঘর মিললেই ফর্ম ধরা যাবে না
+        val isTeletalk = scan.domains.any { it.contains("teletalk.com.bd") }
+        if (distinct.size < 2 && !(isTeletalk && distinct.isNotEmpty())) return null
 
         val ids = ArrayList(fields.map { it.id })
         val keys = ArrayList(fields.map { it.key })
@@ -155,6 +158,19 @@ class FilteredAutofillService : AutofillService() {
         val dataset = Dataset.Builder(presentation).apply {
             for (f in fields) setValue(f.id, null)
             setAuthentication(pending.intentSender)
+            if (Build.VERSION.SDK_INT >= 30) {
+                try {
+                    val spec = android.widget.inline.InlinePresentationSpec.Builder(
+                        android.widget.inline.InlinePresentationSpec.Size(0, 0),
+                        android.widget.inline.InlinePresentationSpec.Size(1000, 100)
+                    ).setStyle(Bundle()).build()
+                    val ui = android.widget.inline.InlineSuggestionUi.newContentBuilder(pending)
+                        .setTitle("আবেদন প্রোফাইল দিয়ে পূরণ")
+                        .build()
+                    setInlinePresentation(
+                        android.service.autofill.InlinePresentation(ui.content, spec, false))
+                } catch (e: Throwable) { Log.e(TAG, "inline presentation failed", e) }
+            }
         }.build()
         return FillResponse.Builder().addDataset(dataset).build()
     }
@@ -188,8 +204,13 @@ class FilteredAutofillService : AutofillService() {
                             out: MutableList<ProfileField>, available: Set<String>,
                             state: ProfileScanState) {
         if (classify(node) == Kind.PASSWORD) scan.hasPassword = true
+        node.webDomain?.takeIf { it.isNotBlank() }?.let { scan.domains.add(it) }
         val nodeText = node.text?.toString()?.trim().orEmpty()
-        if (nodeText.isNotBlank() && node.autofillId == null) updateProfileContext(nodeText, state)
+        val tag = node.htmlInfo?.tag?.lowercase().orEmpty()
+        val isLabelNode = nodeText.isNotBlank() &&
+            node.autofillType == android.view.View.AUTOFILL_TYPE_NONE &&
+            tag !in setOf("input", "select", "textarea", "button")
+        if (isLabelNode) updateProfileContext(nodeText, state)
         val id = node.autofillId
         if (id != null && node.autofillType != android.view.View.AUTOFILL_TYPE_NONE) {
             var key = profileKey(node, state)
