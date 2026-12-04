@@ -112,9 +112,11 @@ class VaultService {
       await prefs.setString('af_index', jsonEncode(idx));
       // চাকরির ফর্ম অটোফিলের ছাঁকনির জন্য: প্রোফাইলে কোন কোন তথ্য আছে
       // শুধু সেই ফিল্ডের নাম — মান নয়।
-      final prof = entries.where((e) => e.type == 'profile').firstOrNull;
-      await prefs.setString('af_profile_keys',
-          jsonEncode(prof == null ? <String>[] : ApplicantProfile.decode(prof.secret).filledKeys));
+      final profileKeys = <String>{};
+      for (final prof in entries.where((e) => e.type == 'profile')) {
+        profileKeys.addAll(ApplicantProfile.decode(prof.secret).filledKeys);
+      }
+      await prefs.setString('af_profile_keys', jsonEncode(profileKeys.toList()));
     } catch (_) {}
   }
 

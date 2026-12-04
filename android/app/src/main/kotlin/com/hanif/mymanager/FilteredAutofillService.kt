@@ -260,7 +260,10 @@ class FilteredAutofillService : AutofillService() {
             var key = profileKey(node, state)
             if (key == "presentDistrict" && key !in available && "district" in available) key = "district"
             if (key == "permanentDistrict" && key !in available && "district" in available) key = "district"
-            if (node.isEnabled && key != null && (key in available || key.startsWith("otherQual")) && out.none { it.id == id }) {
+            // Disabled dynamic ঘরও রাখা হয়: NID নম্বর/Spouse/GPA স্কোরের মতো
+            // ঘর parent বাছার আগে disabled থাকে, কিন্তু মান পাঠালে Chrome
+            // অনেক ক্ষেত্রে ঘর খুললেই মানটা ধরে রাখে।
+            if (key != null && (key in available || key.startsWith("otherQual")) && out.none { it.id == id }) {
                 val opts = node.autofillOptions?.map { it.toString() } ?: emptyList()
                 out.add(ProfileField(id, key, isDateField(node), opts, node.autofillType, nodeIndex, tag))
             }
@@ -294,8 +297,18 @@ class FilteredAutofillService : AutofillService() {
         if (h.isBlank()) return null
 
         fun has(vararg words: String) = words.any { h.contains(it) }
+        val isListField = n.autofillType == android.view.View.AUTOFILL_TYPE_LIST ||
+            n.htmlInfo?.tag?.lowercase() == "select" ||
+            !(n.autofillOptions.isNullOrEmpty())
 
         if (has("username", "user_name", "password")) return null // লগইন ঘর — প্রোফাইলের নয়
+        if (n.autofillType == android.view.View.AUTOFILL_TYPE_TOGGLE && has("if applicable")) {
+            return when (state.eduContext) {
+                "masters" -> "mastersApplicable"
+                "grad" -> "gradApplicable"
+                else -> null
+            }
+        }
 
         // শিক্ষা (SSC/HSC/স্নাতক/মাস্টার্স) — নামের আগেই, নইলে ভুল মিল হবে
         val edu = when {
@@ -337,8 +350,8 @@ class FilteredAutofillService : AutofillService() {
         return when {
             has("father", "পিতা") -> if (has("bangla", "বাংলা")) "fatherBn" else "fatherEn"
             has("mother", "মাতা") -> if (has("bangla", "বাংলা")) "motherBn" else "motherEn"
-            has("birth reg", "birthreg", "জন্মনিবন্ধন") -> "birthReg"
-            has("nid", "national id", "nationalid", "জাতীয় পরিচয়") -> "nid"
+            has("birth reg", "birthreg", "জন্মনিবন্ধন") -> if (isListField) "birthRegHas" else "birthReg"
+            has("nid", "national id", "nationalid", "জাতীয় পরিচয়") -> if (isListField) "nidHas" else "nid"
             has("date of birth", "dob", "birth", "জন্ম") -> "dob"
             has("mobile", "phone", "contact no", "মোবাইল") -> "mobile"
             has("email", "e-mail", "ইমেইল") -> "email"
@@ -359,7 +372,7 @@ class FilteredAutofillService : AutofillService() {
             has("departmental", "বিভাগীয়") -> "departmentalStatus"
             has("proficiency", "word processing") -> "otherQual1"
             has("typing speed") -> "otherQual2"
-            has("passport", "পাসপোর্ট") -> "passportNo"
+            has("passport", "পাসপোর্ট") -> if (isListField) "passportHas" else "passportNo"
             has("applicant", "candidate", "full name", "name", "নাম") -> if (has("bangla", "বাংলা")) "nameBn" else "nameEn"
             else -> null
         }

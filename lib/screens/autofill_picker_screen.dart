@@ -47,6 +47,8 @@ class _AutofillPickerAppState extends State<AutofillPickerApp> {
   // ── চাকরির ফর্ম (আবেদন প্রোফাইল) ──
   static const _profileChannel = MethodChannel('com.hanif.mymanager/profile_fill');
   List<String> _profileKeys = [];
+  List<VaultEntry> _profileEntries = [];
+  VaultEntry? _selectedProfileEntry;
   ApplicantProfile? _profile;
 
   // অটোফিলে যেসব ক্যাটাগরি দেখানো হবে (ক্রমও এটাই)। কার্ড বাদ — কার্ডের নম্বর
@@ -162,12 +164,17 @@ class _AutofillPickerAppState extends State<AutofillPickerApp> {
       return;
     }
     final all = await VaultService.getAll();
-    final entry = all.where((e) => e.type == 'profile').firstOrNull;
-    if (entry == null) {
+    final entries = all.where((e) => e.type == 'profile').toList()
+      ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    if (entries.isEmpty) {
       await _cancelProfile();
       return;
     }
-    _profile = ApplicantProfile.decode(entry.secret);
+    final defaultId = prefs.getString('af_default_profile_id');
+    final selected = entries.where((e) => e.id == defaultId).firstOrNull ?? entries.first;
+    _profileEntries = entries;
+    _selectedProfileEntry = selected;
+    _profile = ApplicantProfile.decode(selected.secret);
     if (mounted) setState(() => _mode = _Mode.profile);
   }
 
@@ -181,7 +188,7 @@ class _AutofillPickerAppState extends State<AutofillPickerApp> {
     if (prof == null) { await _cancelProfile(); return; }
     final values = <String, String>{
       for (final k in _profileKeys)
-        if (prof.has(k)) k: prof.get(k),
+        if (prof.valueForAutofill(k).isNotEmpty) k: prof.valueForAutofill(k),
     };
     try {
       await _profileChannel.invokeMethod('completeProfileFill', {
@@ -196,7 +203,14 @@ class _AutofillPickerAppState extends State<AutofillPickerApp> {
   Widget _buildProfile() {
     final prof = _profile;
     if (prof == null) return const SizedBox.shrink();
-    final rows = _profileKeys.where(prof.has).toList();
+    final rows = _profileKeys.where((k) => prof.valueForAutofill(k).isNotEmpty).toList();
+    String shown(String k) {
+      final v = prof.valueForAutofill(k);
+      if (k == 'nid' || k == 'birthReg' || k == 'passportNo') {
+        return '••••••${v.length > 4 ? v.substring(v.length - 4) : ''}';
+      }
+      return v;
+    }
     return Padding(
       padding: const EdgeInsets.fromLTRB(18, 4, 18, 16),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -204,6 +218,23 @@ class _AutofillPickerAppState extends State<AutofillPickerApp> {
             style: TextStyle(color: AppTheme.textPrimary, fontSize: 15, fontWeight: FontWeight.w800)),
         const SizedBox(height: 4),
         Text('নিচের তথ্যগুলো ফর্মের ঘরে বসবে। বসানোর পর ফর্মে মিলিয়ে নাও।',
+            style: TextStyle(color: AppTheme.textMuted, fontSize: 12)),
+        if (_profileEntries.length > 1) ...[
+          const SizedBox(height: 10),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final e in _profileEntries)
+              ChoiceChip(
+                label: Text(e.title),
+                selected: e.id == _selectedProfileEntry?.id,
+                onSelected: (_) => setState(() {
+                  _selectedProfileEntry = e;
+                  _profile = ApplicantProfile.decode(e.secret);
+                }),
+              ),
+          ]),
+        ],
+        const SizedBox(height: 8),
+        Text('Upazila/Group-এর মতো dependent ঘর প্রথমবার না ভরলে, District/Examination ভরার পর আবার অটোফিল চালাও।',
             style: TextStyle(color: AppTheme.textMuted, fontSize: 12)),
         const SizedBox(height: 10),
         Flexible(
@@ -214,8 +245,7 @@ class _AutofillPickerAppState extends State<AutofillPickerApp> {
                 child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   SizedBox(width: 150, child: Text(ApplicantProfile.labelOf(k),
                       style: TextStyle(color: AppTheme.textMuted, fontSize: 12.5))),
-                  Expanded(child: Text(
-                      k == 'nid' ? '••••••${prof.get(k).length > 4 ? prof.get(k).substring(prof.get(k).length - 4) : ''}' : prof.get(k),
+                  Expanded(child: Text(shown(k),
                       style: TextStyle(color: AppTheme.textPrimary, fontSize: 13))),
                 ]),
               ),

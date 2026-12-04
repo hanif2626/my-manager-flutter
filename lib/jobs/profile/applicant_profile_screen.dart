@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../models/applicant_profile.dart';
 import '../../models/vault_entry.dart';
 import '../../services/auth_service.dart';
@@ -9,7 +10,9 @@ import '../../widgets/app_theme.dart';
 /// ওয়েব ফর্মের ঘরের সাথে প্রোফাইলের ঘর একে একে মেলে। তথ্য এনক্রিপ্টেড
 /// স্টোরেজেই থাকে (VaultService); খোলার আগে ফিঙ্গারপ্রিন্ট/PIN যাচাই লাগে।
 class ApplicantProfileScreen extends StatefulWidget {
-  const ApplicantProfileScreen({super.key});
+  final String? entryId;
+  final bool skipAuth;
+  const ApplicantProfileScreen({super.key, this.entryId, this.skipAuth = false});
   @override State<ApplicantProfileScreen> createState() => _ApplicantProfileScreenState();
 }
 
@@ -18,9 +21,12 @@ class _ApplicantProfileScreenState extends State<ApplicantProfileScreen> {
     for (final f in ApplicantProfile.fields) f.key: TextEditingController(),
   };
   final _confirmMobile = TextEditingController();
+  final _profileName = TextEditingController();
   final Map<String, bool?> _hasNumber = {'nid': null, 'birthReg': null, 'passportNo': null};
   bool _sameAsPresent = false;
   bool _mastersApplicable = false;
+  bool _isDefault = false;
+  bool _isFirstProfile = false;
   VaultEntry? _existing;
   bool _loading = true;
   bool _authed = false;
@@ -49,25 +55,46 @@ class _ApplicantProfileScreenState extends State<ApplicantProfileScreen> {
   void dispose() {
     for (final c in _ctrls.values) { c.dispose(); }
     _confirmMobile.dispose();
+    _profileName.dispose();
     super.dispose();
   }
 
   Future<void> _init() async {
-    final ok = await AuthService.authenticate(reason: 'আবেদন প্রোফাইল খুলতে যাচাই করো');
-    if (!ok) {
-      if (mounted) Navigator.pop(context);
-      return;
+    if (!widget.skipAuth) {
+      final ok = await AuthService.authenticate(reason: 'আবেদন প্রোফাইল খুলতে যাচাই করো');
+      if (!ok) {
+        if (mounted) Navigator.pop(context);
+        return;
+      }
     }
     final all = await VaultService.getAll();
-    _existing = all.where((e) => e.type == 'profile').firstOrNull;
+    final profiles = all.where((e) => e.type == 'profile').toList();
+    _isFirstProfile = profiles.isEmpty;
+    _existing = widget.entryId == null
+        ? null
+        : profiles.where((e) => e.id == widget.entryId).firstOrNull;
+    final prefs = await SharedPreferences.getInstance();
+    final defaultId = prefs.getString('af_default_profile_id');
+    _isDefault = _isFirstProfile ||
+        (_existing != null && (defaultId == _existing!.id ||
+            (defaultId == null && profiles.firstOrNull?.id == _existing!.id)));
     if (_existing != null) {
       final prof = ApplicantProfile.decode(_existing!.secret);
+      _profileName.text = _existing!.title;
       for (final f in ApplicantProfile.fields) {
         _ctrls[f.key]?.text = prof.get(f.key);
       }
       _confirmMobile.text = prof.get('mobile');
       for (final k in _hasNumber.keys) {
-        _hasNumber[k] = prof.has(k) ? true : null;
+        final hasKey = '${k}Has';
+        final explicit = prof.get(hasKey);
+        _hasNumber[k] = explicit == 'Yes'
+            ? true
+            : explicit == 'No'
+                ? false
+                : prof.has(k)
+                    ? true
+                    : (k != 'nid' && prof.has('nid') ? false : null);
       }
       _sameAsPresent = _presentKeys.every((k) => prof.get(k).isNotEmpty) &&
           List.generate(_presentKeys.length,
@@ -92,7 +119,9 @@ class _ApplicantProfileScreenState extends State<ApplicantProfileScreen> {
     };
     if (mobile.isEmpty && confirm.isNotEmpty) map['mobile'] = confirm;
     for (final k in _hasNumber.keys) {
-      if (_hasNumber[k] == false) map[k] = '';
+      final has = _hasNumber[k];
+      map['${k}Has'] = has == true ? 'Yes' : has == false ? 'No' : '';
+      if (has == false) map[k] = '';
     }
     if (_sameAsPresent) {
       for (var i = 0; i < _presentKeys.length; i++) {
@@ -129,10 +158,13 @@ class _ApplicantProfileScreenState extends State<ApplicantProfileScreen> {
     final prof = ApplicantProfile(map);
     setState(() => _saving = true);
     final n = DateTime.now().millisecondsSinceEpoch;
+    final title = _profileName.text.trim().isNotEmpty
+        ? _profileName.text.trim()
+        : (_t('nameEn').isNotEmpty ? _t('nameEn') : 'আবেদন প্রোফাইল');
     final entry = VaultEntry(
       id: _existing?.id ?? 'v_$n',
       type: 'profile',
-      title: 'আবেদন প্রোফাইল',
+      title: title,
       secret: prof.encode(),
       createdAt: _existing?.createdAt ?? n,
       updatedAt: n,
@@ -142,6 +174,12 @@ class _ApplicantProfileScreenState extends State<ApplicantProfileScreen> {
         await VaultService.update(entry);
       } else {
         await VaultService.insert(entry);
+      }
+      final prefs = await SharedPreferences.getInstance();
+      if (_isDefault || _isFirstProfile) {
+        await prefs.setString('af_default_profile_id', entry.id);
+      } else if (prefs.getString('af_default_profile_id') == entry.id) {
+        await prefs.remove('af_default_profile_id');
       }
     } catch (_) {
       if (mounted) {
@@ -174,6 +212,15 @@ class _ApplicantProfileScreenState extends State<ApplicantProfileScreen> {
     );
     if (yes != true) return;
     await VaultService.delete(e.id);
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.getString('af_default_profile_id') == e.id) {
+      final rest = (await VaultService.getAll()).where((x) => x.type == 'profile').toList();
+      if (rest.isEmpty) {
+        await prefs.remove('af_default_profile_id');
+      } else {
+        await prefs.setString('af_default_profile_id', rest.first.id);
+      }
+    }
     if (mounted) Navigator.pop(context);
   }
 
@@ -428,6 +475,25 @@ class _ApplicantProfileScreenState extends State<ApplicantProfileScreen> {
                     Text('Teletalk আবেদন ফর্মের সাজেই সাজানো — ওয়েব ফর্মে অটোফিল এই তথ্য দিয়ে হবে। '
                         'তথ্য এনক্রিপ্ট করে রাখা হয়।',
                         style: TextStyle(color: AppTheme.textMuted, fontSize: 12.5)),
+                    const SizedBox(height: 12),
+                    Text('প্রোফাইলের নাম', style: TextStyle(
+                        color: AppTheme.textSecondary, fontSize: 12.5, fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 6),
+                    TextField(
+                      controller: _profileName,
+                      style: TextStyle(color: AppTheme.textPrimary),
+                      decoration: _deco('যেমন: আমার প্রোফাইল'),
+                    ),
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      controlAffinity: ListTileControlAffinity.leading,
+                      title: Text('অটোফিলে ডিফল্ট প্রোফাইল',
+                          style: TextStyle(color: AppTheme.textPrimary, fontSize: 13.5)),
+                      subtitle: Text('বন্ধ থাকলে অটোফিলের সময় প্রোফাইল বেছে নিতে পারবে',
+                          style: TextStyle(color: AppTheme.textMuted, fontSize: 12)),
+                      value: _isDefault,
+                      onChanged: (v) => setState(() => _isDefault = v ?? false),
+                    ),
                     _section('Basic Information'),
                     _field('nameEn', "Applicant's Name", "Applicant's Name"),
                     _field('nameBn', 'আবেদনকারীর নাম (বাংলায়)', 'আবেদনকারীর নাম (বাংলায়)'),

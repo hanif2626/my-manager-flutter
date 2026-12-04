@@ -9,12 +9,53 @@ class ApplicantProfile {
 
   String get(String key) => values[key]?.trim() ?? '';
   bool has(String key) => get(key).isNotEmpty;
-  List<String> get filledKeys =>
-      fields.map((f) => f.key).where(has).toList();
+
+  static const hasKeys = ['nidHas', 'birthRegHas', 'passportHas'];
+  static const _gradKeys = [
+    'gradExam', 'gradUniversity', 'gradSubject', 'gradYear',
+    'gradResultType', 'gradResult', 'gradDuration',
+  ];
+  static const _mastersKeys = [
+    'mastersExam', 'mastersUniversity', 'mastersSubject', 'mastersYear',
+    'mastersResultType', 'mastersResult', 'mastersDuration',
+  ];
+
+  /// অটোফিলে পাঠানোর মান। Yes/No ঘরের জন্য নম্বর থাকলে Yes; Birth/Passport
+  /// ফাঁকা কিন্তু NID থাকলে No ধরা হয়, যাতে ওয়েব ফর্মে Select পড়ে না থাকে।
+  String valueForAutofill(String key) {
+    switch (key) {
+      case 'nidHas':
+        return has('nid') ? 'Yes' : get('nidHas');
+      case 'birthRegHas':
+        if (has('birthReg')) return 'Yes';
+        final v = get('birthRegHas');
+        return v.isNotEmpty ? v : (has('nid') ? 'No' : '');
+      case 'passportHas':
+        if (has('passportNo')) return 'Yes';
+        final v = get('passportHas');
+        return v.isNotEmpty ? v : (has('nid') ? 'No' : '');
+      case 'gradApplicable':
+        return _gradKeys.any(has) ? 'Yes' : '';
+      case 'mastersApplicable':
+        return _mastersKeys.any(has) ? 'Yes' : '';
+      default:
+        return get(key);
+    }
+  }
+
+  List<String> get filledKeys {
+    final out = fields.map((f) => f.key).where(has).toList();
+    for (final k in [...hasKeys, 'gradApplicable', 'mastersApplicable']) {
+      if (valueForAutofill(k).isNotEmpty && !out.contains(k)) out.add(k);
+    }
+    return out;
+  }
 
   String encode() => jsonEncode({
         for (final f in fields)
           if (has(f.key)) f.key: get(f.key),
+        for (final k in hasKeys)
+          if (has(k)) k: get(k),
       });
 
   static ApplicantProfile decode(String? raw) {
@@ -208,8 +249,22 @@ class ApplicantProfile {
         'mastersDuration': ['01 Year', '1.5 Years', '02 Years', '2.5 Years', '03 Years', '3+ Years'],
       };
 
-  static String labelOf(String key) =>
-      fields.where((f) => f.key == key).firstOrNull?.label ?? key;
+  static String labelOf(String key) {
+    switch (key) {
+      case 'nidHas':
+        return 'National ID (Yes/No)';
+      case 'birthRegHas':
+        return 'Birth Registration (Yes/No)';
+      case 'passportHas':
+        return 'Passport ID (Yes/No)';
+      case 'gradApplicable':
+        return 'Graduation — If Applicable';
+      case 'mastersApplicable':
+        return 'Masters — If Applicable';
+      default:
+        return fields.where((f) => f.key == key).firstOrNull?.label ?? key;
+    }
+  }
 }
 
 class ProfileField {

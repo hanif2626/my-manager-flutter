@@ -90,7 +90,7 @@ class AutofillActivity : FlutterFragmentActivity() {
         val out = mutableListOf<AutofillId>()
         fun walk(node: AssistStructure.ViewNode) {
             val id = node.autofillId
-            if (id != null && node.autofillType != View.AUTOFILL_TYPE_NONE && node.isEnabled) out.add(id)
+            if (id != null && node.autofillType != View.AUTOFILL_TYPE_NONE) out.add(id)
             for (i in 0 until node.childCount) walk(node.getChildAt(i))
         }
         for (i in 0 until structure.windowNodeCount) {
@@ -181,6 +181,8 @@ class AutofillActivity : FlutterFragmentActivity() {
                         }
                         val yesNo = opts.any { it.equals("Yes", true) } && opts.any { it.equals("No", true) }
                         val idx = when {
+                            yesNo && key.endsWith("Has") ->
+                                opts.indexOfFirst { it.equals(v, ignoreCase = true) }.takeIf { it >= 0 }
                             yesNo && (key == "nid" || key == "birthReg" || key == "passportNo") ->
                                 opts.indexOfFirst { it.equals("Yes", true) }.takeIf { it >= 0 }
                             key.endsWith("Gpa") ->
@@ -202,7 +204,12 @@ class AutofillActivity : FlutterFragmentActivity() {
                         }
                     }
                     type == View.AUTOFILL_TYPE_TOGGLE -> {
-                        setValue(ids[i], null); skipped++; Log.i(TAG, "complete: skip toggle key=$key")
+                        if ((key == "gradApplicable" || key == "mastersApplicable") &&
+                            v.equals("Yes", ignoreCase = true)) {
+                            setValue(ids[i], AutofillValue.forToggle(true)); filled++
+                        } else {
+                            setValue(ids[i], null); skipped++; Log.i(TAG, "complete: skip toggle key=$key")
+                        }
                     }
                     type == View.AUTOFILL_TYPE_TEXT -> {
                         val textValue = if (key == "dob" && tag.contains(":date") && dobMillis != null) {
