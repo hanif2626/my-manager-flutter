@@ -7,7 +7,6 @@ import '../../widgets/app_theme.dart';
 import '../services/app_launcher.dart';
 import 'engine/bn_util.dart' show fmtDateBn;
 import 'radar_models.dart';
-import 'apply_webview_screen.dart';
 import 'radar_pdf_viewer.dart';
 
 /// "আবেদন করো" — খোলার আগে সাইটের ঠিকানা (অফিসিয়াল কি না) ও শেষ তারিখ দেখায়, মেয়াদ-শেষে আটকায়।
@@ -331,54 +330,17 @@ class ApplyFlow {
                           ? null
                           : () async {
                               await _setPending(it);
-                              if (ctx.mounted) Navigator.pop(ctx);
-                              if (host(target).toLowerCase().endsWith('teletalk.com.bd')) {
-                                if (context.mounted) {
-                                  await Navigator.push(context, MaterialPageRoute(
-                                    builder: (_) => ApplyWebViewScreen(
-                                      title: it.org.isNotEmpty ? it.org : it.title,
-                                      url: target,
-                                    ),
-                                  ));
-                                }
-                                return;
-                              }
                               final ok = await AppLauncher.openUrl(target);
+                              if (ctx.mounted) Navigator.pop(ctx);
                               if (!ok && context.mounted) {
                                 await clearPending();
                                 ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('লিংক খোলা যায়নি')));
                               }
                             },
                       icon: const Icon(Icons.open_in_new_rounded),
-                      label: Text(expired
-                          ? 'মেয়াদ শেষ'
-                          : host(target).toLowerCase().endsWith('teletalk.com.bd')
-                              ? 'My Manager-এ ফর্ম খুলে পূরণ'
-                              : (found != null ? 'আবেদন ফর্ম খোলো' : 'আবেদনের সাইট খোলো')),
+                      label: Text(expired ? 'মেয়াদ শেষ' : (found != null ? 'আবেদন ফর্ম খোলো' : 'আবেদনের সাইট খোলো')),
                     ),
                   ),
-                  if (host(target).toLowerCase().endsWith('teletalk.com.bd')) ...[
-                    const SizedBox(height: 8),
-                    SizedBox(
-                      width: double.infinity,
-                      child: OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 12)),
-                        onPressed: (expired || url.isEmpty || resolving)
-                            ? null
-                            : () async {
-                                await _setPending(it);
-                                final ok = await AppLauncher.openUrl(target);
-                                if (ctx.mounted) Navigator.pop(ctx);
-                                if (!ok && context.mounted) {
-                                  await clearPending();
-                                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('লিংক খোলা যায়নি')));
-                                }
-                              },
-                        icon: const Icon(Icons.open_in_browser_rounded),
-                        label: const Text('Chrome-এ খোলো'),
-                      ),
-                    ),
-                  ],
                   const SizedBox(height: 8),
                   SizedBox(
                     width: double.infinity,
