@@ -218,6 +218,7 @@ class FilteredAutofillService : AutofillService() {
         var sectionPermanent: Boolean = false
         var eduContext: String? = null
         var nodeCounter: Int = 0
+        var applicableCount: Int = 0
     }
 
     private fun updateProfileContext(text: String, state: ProfileScanState) {
@@ -236,7 +237,10 @@ class FilteredAutofillService : AutofillService() {
             t.contains("job experience") || t.contains("other qualification") ||
                 t.contains("verification") -> state.eduContext = null
         }
-        if (text.length in 2..90) state.lastLabel = text
+        // Other Qualifications-এর প্রশ্নের মতো লম্বা লেবেলও রাখা হয়; নইলে
+        // পরের select ঘরটা আগের ছোট লেবেল দিয়ে ভুল চেনা হয়।
+        val normalized = text.replace(Regex("\\s+"), " ").trim()
+        if (normalized.length in 2..240) state.lastLabel = normalized
     }
 
     private fun walkProfile(node: AssistStructure.ViewNode, scan: Scan,
@@ -250,9 +254,12 @@ class FilteredAutofillService : AutofillService() {
         val typeAttr = node.htmlInfo?.attributes?.firstOrNull { it.first?.lowercase() == "type" }?.second?.lowercase().orEmpty()
         val tag = if (typeAttr.isNotBlank()) "$baseTag:$typeAttr" else baseTag
         val labelText = nodeText.ifBlank { descText }
+        // Chrome অনেক text node-এও AutofillId দেয় (type NONE থাকে)। শুধু
+        // id-null দেখলে "[National ID Number]"/"[Spouse Name]"-এর মতো
+        // bracket লেবেল context-এ ওঠে না, তাই type NONE-ই লেবেলের শর্ত।
         val isLabelNode = labelText.isNotBlank() &&
-            node.autofillId == null &&
-            tag !in setOf("input", "select", "textarea", "button")
+            node.autofillType == android.view.View.AUTOFILL_TYPE_NONE &&
+            tag !in setOf("input", "select", "textarea", "button", "option")
         if (isLabelNode) updateProfileContext(labelText, state)
         val id = node.autofillId
         if (id != null && node.autofillType != android.view.View.AUTOFILL_TYPE_NONE) {
@@ -292,6 +299,10 @@ class FilteredAutofillService : AutofillService() {
         sb.append(n.idEntry ?: "").append(' ')
         sb.append(n.hint ?: "").append(' ')
         sb.append(n.contentDescription ?: "").append(' ')
+        // Checkbox-এর নিজের text-এই অনেক সময় "If Applicable" থাকে।
+        if (n.autofillType == android.view.View.AUTOFILL_TYPE_TOGGLE) {
+            sb.append(n.text ?: "").append(' ')
+        }
         sb.append(state.lastLabel).append(' ')
         val h = sb.toString().lowercase()
         if (h.isBlank()) return null
@@ -303,11 +314,20 @@ class FilteredAutofillService : AutofillService() {
 
         if (has("username", "user_name", "password")) return null // লগইন ঘর — প্রোফাইলের নয়
         if (n.autofillType == android.view.View.AUTOFILL_TYPE_TOGGLE && has("if applicable")) {
-            return when (state.eduContext) {
-                "masters" -> "mastersApplicable"
-                "grad" -> "gradApplicable"
+            // Teletalk-এ checkbox-টা section header-এর আগেই থাকে: Graduation
+            // checkbox আসে HSC context-এ, Masters checkbox আসে Graduation
+            // context-এ। Header আগে থাকলে লেবেলের শব্দই ঠিক করে দেয়।
+            val key = when {
+                has("masters", "master") -> "mastersApplicable"
+                has("graduation", "bachelor", "honours", "honors") -> "gradApplicable"
+                state.eduContext == "grad" -> "mastersApplicable"
+                state.eduContext == "hsc" -> "gradApplicable"
+                state.applicableCount == 0 -> "gradApplicable"
+                state.applicableCount == 1 -> "mastersApplicable"
                 else -> null
             }
+            if (key != null) state.applicableCount++
+            return key
         }
 
         // শিক্ষা (SSC/HSC/স্নাতক/মাস্টার্স) — নামের আগেই, নইলে ভুল মিল হবে
@@ -333,12 +353,12 @@ class FilteredAutofillService : AutofillService() {
                     else -> edu + "Group"
                 }
                 has("gpa", "cgpa", "result", "division") -> {
-                    // ড্রপডাউন হলে ফলাফলের ধরন, টেক্সট ঘর হলে মান
-                    val isList = n.autofillType == android.view.View.AUTOFILL_TYPE_LIST
+                    // ড্রপডাউন হলে ফলাফলের ধরন, পাশের টেক্সট ঘর হলে GPA/CGPA মান।
+                    // select চেনা tag/options দিয়েও হয়, শুধু LIST type দিয়ে নয়।
                     when (edu) {
-                        "grad" -> if (isList) "gradResultType" else "gradResult"
-                        "masters" -> if (isList) "mastersResultType" else "mastersResult"
-                        else -> if (isList) edu + "ResultType" else edu + "Gpa"
+                        "grad" -> if (isListField) "gradResultType" else "gradResult"
+                        "masters" -> if (isListField) "mastersResultType" else "mastersResult"
+                        else -> if (isListField) edu + "ResultType" else edu + "Gpa"
                     }
                 }
                 has("exam") -> edu + "Exam"
@@ -346,7 +366,8 @@ class FilteredAutofillService : AutofillService() {
                 else -> null
             }
         }
-        val permanent = has("permanent", "স্থায়ী", "স্থায়ী") || state.sectionPermanent
+        val permanent = has("permanent", "স্থায়ী", "স্থায়ী") ||
+            (state.sectionPermanent && !has("present", "current", "mailing"))
         return when {
             has("father", "পিতা") -> if (has("bangla", "বাংলা")) "fatherBn" else "fatherEn"
             has("mother", "মাতা") -> if (has("bangla", "বাংলা")) "motherBn" else "motherEn"
@@ -354,6 +375,11 @@ class FilteredAutofillService : AutofillService() {
             has("nid", "national id", "nationalid", "জাতীয় পরিচয়") -> if (isListField) "nidHas" else "nid"
             has("date of birth", "dob", "birth", "জন্ম") -> "dob"
             has("mobile", "phone", "contact no", "মোবাইল") -> "mobile"
+            // Other Qualifications-এর computer-skills প্রশ্নে "email" শব্দও থাকে;
+            // email ঘরের আগে না দেখলে ওই select-টা email হয়ে বাদ পড়ে।
+            has("typing speed") -> "otherQual1"
+            has("computer", "word processing", "fax", "proficiency",
+                "skills and experience", "operating") -> "otherQual2"
             has("email", "e-mail", "ইমেইল") -> "email"
             has("care of", "careof", "প্রযত্নে") -> if (permanent) "permanentCareOf" else "presentCareOf"
             has("post office", "postoffice", "ডাকঘর") -> if (permanent) "permanentPostOffice" else "presentPostOffice"
@@ -367,11 +393,11 @@ class FilteredAutofillService : AutofillService() {
             has("religion", "ধর্ম") -> "religion"
             has("nationality", "জাতীয়তা") -> "nationality"
             has("quota", "কোটা") -> "quota"
-            has("marital", "বৈবাহিক") -> "maritalStatus"
+            // Spouse ঘরের bracket লেবেলের সাথে Marital Status লেবেলও context-এ
+            // থাকে; spouse আগে না দেখলে টেক্সট ঘরটা maritalStatus হয়ে যায়।
             has("spouse", "husband", "wife", "স্বামী", "স্ত্রী") -> "spouseName"
+            has("marital", "বৈবাহিক") -> "maritalStatus"
             has("departmental", "বিভাগীয়") -> "departmentalStatus"
-            has("proficiency", "word processing") -> "otherQual1"
-            has("typing speed") -> "otherQual2"
             has("passport", "পাসপোর্ট") -> if (isListField) "passportHas" else "passportNo"
             has("applicant", "candidate", "full name", "name", "নাম") -> if (has("bangla", "বাংলা")) "nameBn" else "nameEn"
             else -> null

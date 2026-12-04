@@ -172,11 +172,12 @@ class _AutofillPickerAppState extends State<AutofillPickerApp> {
     _profileEntries = entries;
     _selectedProfileEntry = selected;
     _profile = ApplicantProfile.decode(selected.secret);
-    // একই ফর্মে dependent ঘরের জন্য Chrome আবার অনুরোধ পাঠালে দ্বিতীয়বার
-    // “পূরণ করো” চাপতে হবে না — সাম্প্রতিক যাচাই থাকলে নিজে থেকে পূরণ হবে।
+    // একই ফর্মে dependent/dynamic ঘরের জন্য Chrome আবার অনুরোধ পাঠালে
+    // দ্বিতীয়বার “পূরণ করো” চাপতে হবে না — সাম্প্রতিক পূরণ থাকলে নিজে
+    // থেকে পূরণ হবে। ফর্ম পূরণে সময় লাগতে পারে বলে জানালা ৩০ মিনিট।
     final lastFill = prefs.getInt('af_last_profile_fill_ms') ?? 0;
     final recent = DateTime.now().millisecondsSinceEpoch - lastFill;
-    if (recent >= 0 && recent < 5 * 60 * 1000) {
+    if (recent >= 0 && recent < 30 * 60 * 1000) {
       await _confirmProfile();
       return;
     }
