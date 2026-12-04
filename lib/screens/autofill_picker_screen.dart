@@ -158,11 +158,8 @@ class _AutofillPickerAppState extends State<AutofillPickerApp> {
     _profileKeys = keys;
     final prefs = await SharedPreferences.getInstance();
     await prefs.reload();
-    final ok = await _ensureAuth(prefs);
-    if (!ok) {
-      if (mounted) setState(() => _mode = _Mode.authFailed);
-      return;
-    }
+    // আবেদন প্রোফাইল পূরণে ফিঙ্গারপ্রিন্ট লাগবে না (ব্যবহারকারীর নির্দেশ)।
+    // পাসওয়ার্ড অটোফিলের যাচাই আগের মতোই থাকে।
     final all = await VaultService.getAll();
     final entries = all.where((e) => e.type == 'profile').toList()
       ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
@@ -244,7 +241,7 @@ class _AutofillPickerAppState extends State<AutofillPickerApp> {
           ]),
         ],
         const SizedBox(height: 8),
-        Text('Upazila/Group-এর মতো dependent ঘর প্রথমবার না ভরলে, District/Examination ভরার পর আবার অটোফিল চালাও।',
+        Text('Upazila/Group-এর মতো dependent ঘর দরকার হলে নিজে থেকে আবার বসবে।',
             style: TextStyle(color: AppTheme.textMuted, fontSize: 12)),
         const SizedBox(height: 10),
         Flexible(

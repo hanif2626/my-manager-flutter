@@ -706,7 +706,16 @@ class _JobHubScreenState extends State<JobHubScreen> with SingleTickerProviderSt
             Text([c.org, c.post].where((e) => e.isNotEmpty).join(' · '),
                 style: TextStyle(color: AppTheme.textMuted, fontSize: 12.5)),
           const SizedBox(height: 10),
-          Wrap(spacing: 8, runSpacing: 6, children: [
+          Wrap(spacing: 8, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+            ChoiceChip(
+              label: Text(JobService.isAppliedStatus(c.status) ? 'Applied' : 'Not Applied',
+                  style: const TextStyle(fontSize: 12)),
+              selected: JobService.isAppliedStatus(c.status),
+              visualDensity: VisualDensity.compact,
+              avatar: Icon(JobService.isAppliedStatus(c.status) ? Icons.check_circle : Icons.radio_button_unchecked,
+                  size: 15),
+              onSelected: (_) => _toggleAppliedCircular(c),
+            ),
             _chip('${circularStatusIcons[c.status]} ${circularStatuses[c.status]}', AppTheme.accent,
                 onTap: () => _changeStatus(c)),
             if (c.status == 'watching' && dl != null) _chip('আবেদন: ${_daysLabel(dl)}', _urgencyColor(dl)),
@@ -763,6 +772,20 @@ class _JobHubScreenState extends State<JobHubScreen> with SingleTickerProviderSt
       default:
         _snack('এখনো নতুন প্রবেশপত্র আসেনি');
     }
+  }
+
+  Future<void> _toggleAppliedCircular(Circular c) async {
+    final applied = JobService.isAppliedStatus(c.status);
+    final prevStatus = c.status;
+    final msg = await JobService.setStatus(c, applied ? 'watching' : 'applied');
+    if (!applied) {
+      AdmitWatcher.check(c, notify: false).then((_) {}, onError: (_) {});
+    } else if (prevStatus == 'applied') {
+      AdmitWatcher.forget(c.id);
+    }
+    await _load();
+    if (!mounted) return;
+    _snack(msg ?? (!applied ? 'Applied চিহ্নিত হয়েছে' : 'Not Applied করা হয়েছে'));
   }
 
   Future<void> _changeStatus(Circular c) async {

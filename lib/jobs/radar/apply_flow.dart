@@ -5,17 +5,13 @@ import '../../reminder/models/reminder.dart' show bn;
 import '../../services/settings_service.dart';
 import '../../widgets/app_theme.dart';
 import '../services/app_launcher.dart';
-import '../models/job_models.dart';
-import '../services/job_service.dart';
 import 'engine/bn_util.dart' show fmtDateBn;
 import 'radar_models.dart';
 import 'apply_webview_screen.dart';
 import 'radar_pdf_viewer.dart';
-import 'radar_service.dart';
 
-/// "আবেদন করো" — সাবধানে: খোলার আগে সাইটের ঠিকানা (অফিসিয়াল কি না) ও শেষ তারিখ দেখায়, মেয়াদ-শেষে আটকায়,
-/// আর ফর্ম খুলে ফিরে এলে জিজ্ঞেস করে "আবেদন সম্পন্ন হয়েছে?" — হ্যাঁ বললেই কেবল "আবেদন করেছি" চিহ্নিত হয়
-/// (নিজে থেকে কখনো ধরে নেয় না)।
+/// "আবেদন করো" — খোলার আগে সাইটের ঠিকানা (অফিসিয়াল কি না) ও শেষ তারিখ দেখায়, মেয়াদ-শেষে আটকায়।
+/// আবেদন করা হয়েছে কি না কার্ডের Applied / Not Applied টগলেই মনে থাকে — কোনো পপআপ নয়।
 class ApplyFlow {
   static const _kPending = 'radar_pending_apply';
 
@@ -435,59 +431,9 @@ class ApplyFlow {
     }
   }
 
-  static bool _asking = false;
-
-  /// আবেদনের ফর্ম খোলা ছিল এমন সার্কুলার থাকলে জিজ্ঞেস: আবেদন সম্পন্ন হয়েছে? হ্যাঁ → "আবেদন করেছি" চিহ্নিত।
+  /// পুরনো পপআপ পুরোপুরি বাদ: ফর্ম খুলে ফিরে এলে আর কিছু জিজ্ঞেস করা হয় না।
+  /// Applied / Not Applied অবস্থা কার্ডের টগলেই বদলানো হয়।
   static Future<void> askIfPending(BuildContext context, VoidCallback onChanged) async {
-    if (_asking) return;
-    final it = pending();
-    if (it == null) return;
-    _asking = true;
-    try {
-      final name = it.org.isNotEmpty ? it.org : it.title;
-      final r = await showDialog<int>(
-        context: context,
-        barrierDismissible: false,
-        builder: (ctx) => AlertDialog(
-          backgroundColor: AppTheme.bg2,
-          title: const Text('আবেদন সম্পন্ন করেছো?'),
-          content: Text(
-            '"$name"-এর আবেদন-সাইট খুলেছিলে। আবেদন জমা দেওয়া হয়ে গেলে "হ্যাঁ" চাপো — সার্কুলারটা "আবেদন করেছি" চিহ্নিত হবে '
-            '(ফি থাকলে ক্যাশবুকে খরচ লেখা হবে, প্রবেশপত্র নজরদারিও শুরু হবে)।\n\nজমা না দিয়ে থাকলে "এখনো না" চাপো।',
-            style: const TextStyle(height: 1.45),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, 0), child: const Text('না, আবেদন করিনি')),
-            TextButton(onPressed: () => Navigator.pop(ctx, 1), child: const Text('পরে জিজ্ঞেস করো')),
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, 2),
-              child: Text('হ্যাঁ, করেছি', style: TextStyle(color: AppTheme.accent)),
-            ),
-          ],
-        ),
-      );
-      if (r == 1 || r == null) return; // পরে আবার জিজ্ঞেস করবে
-      await clearPending();
-      if (r != 2) return;
-      final list = await JobService.circulars();
-      Circular? c;
-      for (final x in list) {
-        if (x.url == it.url) {
-          c = x;
-          break;
-        }
-      }
-      if (c == null) {
-        c = RadarService.toCircular(it);
-        await JobService.saveCircular(c);
-      }
-      final msg = await JobService.setStatus(c, 'applied');
-      onChanged();
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg ?? '✔ "আবেদন করেছি" চিহ্নিত হয়েছে')));
-      }
-    } finally {
-      _asking = false;
-    }
+    await clearPending();
   }
 }

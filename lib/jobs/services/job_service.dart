@@ -84,7 +84,29 @@ class JobService {
   }
 
   // ── সার্কুলার ──
+  static const _kAppliedResetOnce = 'job_applied_reset_v1612';
+
+  static bool isAppliedStatus(String status) => _paidStatuses.contains(status);
+
+  /// একবারের সংশোধন: পুরনো “আবেদন সম্পন্ন করেছো?” পপআপে ভুল টাচে কিছু
+  /// সার্কুলার applied হয়ে গিয়েছিল। ব্যবহারকারী এখনো কোনো আবেদন করেননি,
+  /// তাই সব applied-পরবর্তী অবস্থা watching-এ ফিরিয়ে ফি-এন্ট্রিও সরিয়ে দেওয়া হয়।
+  static Future<void> _resetAppliedMarksOnce() async {
+    if (SettingsService.getString(_kAppliedResetOnce) == '1') return;
+    final list = await JobDB.all();
+    for (final c in list) {
+      if (!_paidStatuses.contains(c.status)) continue;
+      c.status = 'watching';
+      await saveCircular(c);
+      try {
+        await _syncFeeLedger(c);
+      } catch (_) {}
+    }
+    await SettingsService.setString(_kAppliedResetOnce, '1');
+  }
+
   static Future<List<Circular>> circulars() async {
+    await _resetAppliedMarksOnce();
     final list = await JobDB.all();
     // সক্রিয় (আবেদন বাকি) আগে, ডেডলাইন কাছের থেকে; তারপর বাকিগুলো নতুন আগে।
     list.sort((a, b) {
@@ -116,6 +138,29 @@ class JobService {
     } catch (_) {
       return null; // ক্যাশবুকে লিখতে না পারলেও সার্কুলারের অবস্থা বদল আটকাবে না
     }
+  }
+
+  /// কার্ডের Applied / Not Applied টগল: URL দিয়ে সার্কুলার খুঁজে অবস্থা বদলায়।
+  /// Not Applied করলে ফি-এন্ট্রি ও প্রবেশপত্র নজরদারির শর্তও আগের নিয়মে ফিরে যায়।
+  static Future<String?> setAppliedByUrl(
+    String url,
+    Circular Function() create,
+    bool applied,
+  ) async {
+    await _resetAppliedMarksOnce();
+    final list = await JobDB.all();
+    Circular? c;
+    for (final x in list) {
+      if (x.url == url) {
+        c = x;
+        break;
+      }
+    }
+    if (c == null) {
+      if (!applied) return null;
+      c = create();
+    }
+    return setStatus(c, applied ? 'applied' : 'watching');
   }
 
   static const _feeKey = 'job_fee_entries'; // {"সার্কুলার-id": এন্ট্রি-id}

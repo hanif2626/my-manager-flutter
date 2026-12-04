@@ -46,6 +46,7 @@ class _RadarTabState extends State<RadarTab> with WidgetsBindingObserver {
   String? _tagSel; // _filter == 4 হলে: নির্দিষ্ট ট্যাগ (null = যেকোনো ট্যাগ)
   String? _error;
   Set<String> _saved = {};
+  Map<String, String> _statusByUrl = {};
   Set<String> _hidden = {}; // একবারই পড়ি — কার্ড বানানোর সময় প্রতিবার JSON ডিকোড করলে ধীর হতো
   final Set<String> _expanded = {}; // যাচাইয়ের বিস্তারিত খোলা কার্ড
   final ScrollController _scroll = ScrollController();
@@ -121,6 +122,36 @@ class _RadarTabState extends State<RadarTab> with WidgetsBindingObserver {
   Future<void> _loadSaved() async {
     final list = await JobService.circulars();
     _saved = list.map((c) => c.url).where((u) => u.isNotEmpty).toSet();
+    _statusByUrl = {
+      for (final c in list)
+        if (c.url.isNotEmpty) c.url: c.status,
+    };
+  }
+
+  Future<void> _toggleApplied(RadarItem it) async {
+    final applied = JobService.isAppliedStatus(_statusByUrl[it.url] ?? '');
+    final msg = await JobService.setAppliedByUrl(
+      it.url,
+      () => RadarService.toCircular(it),
+      !applied,
+    );
+    await _loadSaved();
+    widget.onSaved();
+    if (mounted) {
+      setState(() {});
+      _snack(msg ?? (!applied ? 'Applied চিহ্নিত হয়েছে' : 'Not Applied করা হয়েছে'));
+    }
+  }
+
+  Widget _appliedToggle(RadarItem it) {
+    final applied = JobService.isAppliedStatus(_statusByUrl[it.url] ?? '');
+    return ChoiceChip(
+      label: Text(applied ? 'Applied' : 'Not Applied', style: const TextStyle(fontSize: 12)),
+      selected: applied,
+      visualDensity: VisualDensity.compact,
+      avatar: Icon(applied ? Icons.check_circle : Icons.radio_button_unchecked, size: 15),
+      onSelected: (_) => _toggleApplied(it),
+    );
   }
 
   /// এখনই সাইট থেকে পড়ে নতুন করে যাচাই (হাতে রিফ্রেশ — নোটিফিকেশন দেয় না)।
@@ -316,6 +347,7 @@ class _RadarTabState extends State<RadarTab> with WidgetsBindingObserver {
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
           child: Text('⚠️ $_error', style: TextStyle(color: AppTheme.red, fontSize: 12.5)),
         ),
+      if (_mode == 0) _searchBar(items.length),
       if (_mode == 1)
         Expanded(child: TeletalkBrowse(onSaved: widget.onSaved))
       else if (_mode == 2)
@@ -358,6 +390,59 @@ class _RadarTabState extends State<RadarTab> with WidgetsBindingObserver {
                 ),
         ),
     ]);
+  }
+
+  /// সার্চ সবসময় তালিকার ওপরে স্থির — স্ক্রল করলে হারাবে না।
+  Widget _searchBar(int visibleCount) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        TextField(
+          controller: _searchCtl,
+          onChanged: (v) => setState(() => _query = v),
+          textInputAction: TextInputAction.search,
+          decoration: InputDecoration(
+            isDense: true,
+            prefixIcon: const Icon(Icons.search, size: 20),
+            hintText: 'প্রতিষ্ঠান / পদ / keyword খোঁজো',
+            suffixIcon: _query.isEmpty
+                ? null
+                : IconButton(
+                    tooltip: 'খোঁজ মুছো',
+                    icon: const Icon(Icons.close, size: 18),
+                    onPressed: () => setState(() {
+                      _searchCtl.clear();
+                      _query = '';
+                    }),
+                  ),
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+          ),
+        ),
+        if (_query.trim().isNotEmpty || _filter != 0 || _tagSel != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Row(children: [
+              Expanded(
+                child: Text(
+                  _query.trim().isEmpty
+                      ? 'ফিল্টারে ${bn(visibleCount)}টি দেখাচ্ছে'
+                      : '“${_query.trim()}” — ${bn(visibleCount)}টি মিলেছে',
+                  style: TextStyle(color: AppTheme.textMuted, fontSize: 12),
+                ),
+              ),
+              TextButton(
+                onPressed: () => setState(() {
+                  _searchCtl.clear();
+                  _query = '';
+                  _filter = 0;
+                  _tagSel = null;
+                }),
+                child: const Text('সব মুছো'),
+              ),
+            ]),
+          ),
+      ]),
+    );
   }
 
   String _timeBn(int h, int m) {
@@ -471,51 +556,7 @@ class _RadarTabState extends State<RadarTab> with WidgetsBindingObserver {
           stat('⏳', bn(soon), '৭ দিনে\nশেষ', soon > 0 ? AppTheme.red : AppTheme.textSecondary),
         ]),
       ),
-      TextField(
-        controller: _searchCtl,
-        onChanged: (v) => setState(() => _query = v),
-        textInputAction: TextInputAction.search,
-        decoration: InputDecoration(
-          isDense: true,
-          prefixIcon: const Icon(Icons.search, size: 20),
-          hintText: 'প্রতিষ্ঠান / পদ / keyword খোঁজো',
-          suffixIcon: _query.isEmpty
-              ? null
-              : IconButton(
-                  tooltip: 'খোঁজ মুছো',
-                  icon: const Icon(Icons.close, size: 18),
-                  onPressed: () => setState(() {
-                    _searchCtl.clear();
-                    _query = '';
-                  }),
-                ),
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-        ),
-      ),
-      if (_query.trim().isNotEmpty || _filter != 0 || _tagSel != null)
-        Padding(
-          padding: const EdgeInsets.only(top: 6),
-          child: Row(children: [
-            Expanded(
-              child: Text(
-                _query.trim().isEmpty
-                    ? 'ফিল্টারে ${bn(visibleCount)}টি দেখাচ্ছে'
-                    : '“${_query.trim()}” — ${bn(visibleCount)}টি মিলেছে',
-                style: TextStyle(color: AppTheme.textMuted, fontSize: 12),
-              ),
-            ),
-            TextButton(
-              onPressed: () => setState(() {
-                _searchCtl.clear();
-                _query = '';
-                _filter = 0;
-                _tagSel = null;
-              }),
-              child: const Text('সব মুছো'),
-            ),
-          ]),
-        ),
-      const SizedBox(height: 8),
+      const SizedBox(height: 2),
       SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         child: Row(children: [
@@ -729,6 +770,7 @@ class _RadarTabState extends State<RadarTab> with WidgetsBindingObserver {
                     ],
                     const SizedBox(height: 8),
                     Wrap(spacing: 6, runSpacing: 2, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                      _appliedToggle(it),
                       if (ApplyFlow.bestUrl(it).isNotEmpty && !(dl != null && dl < 0))
                         FilledButton.icon(
                           style: FilledButton.styleFrom(

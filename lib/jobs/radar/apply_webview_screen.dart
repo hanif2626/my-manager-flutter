@@ -4,7 +4,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import '../../models/applicant_profile.dart';
 import '../../models/vault_entry.dart';
-import '../../services/auth_service.dart';
 import '../../services/vault_service.dart';
 import '../../widgets/app_theme.dart';
 
@@ -23,6 +22,7 @@ class _ApplyWebViewScreenState extends State<ApplyWebViewScreen> {
   late final WebViewController _wv;
   bool _loading = true;
   bool _filling = false;
+  bool _premiumHandled = false;
   String _status = 'ফর্ম খুললে “প্রোফাইল দিয়ে পূরণ” চাপো';
 
   @override
@@ -31,11 +31,19 @@ class _ApplyWebViewScreenState extends State<ApplyWebViewScreen> {
     _wv = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setNavigationDelegate(NavigationDelegate(
-        onPageStarted: (_) {
+        onPageStarted: (url) {
+          if (url.toLowerCase().contains('premium')) _premiumHandled = false;
           if (mounted) setState(() => _loading = true);
         },
-        onPageFinished: (_) {
+        onPageFinished: (url) async {
           if (mounted) setState(() => _loading = false);
+          if (url.toLowerCase().contains('premium') && !_premiumHandled) {
+            _premiumHandled = true;
+            if (mounted) setState(() => _status = 'Premium নয় ধরে পরের ধাপে যাওয়া হচ্ছে…');
+            try {
+              await _wv.runJavaScript(_premiumNoJs);
+            } catch (_) {}
+          }
         },
       ))
       ..loadRequest(Uri.parse(widget.url));
@@ -92,10 +100,37 @@ class _ApplyWebViewScreenState extends State<ApplyWebViewScreen> {
     return out;
   }
 
+  static const _premiumNoJs = r'''
+(function(){
+  function txt(el){return ((el&&el.textContent)||'').replace(/\s+/g,' ').trim().toLowerCase();}
+  function fire(el){['input','change','click'].forEach(function(t){try{el.dispatchEvent(new Event(t,{bubbles:true}));}catch(e){}});}
+  var chosen=false;
+  document.querySelectorAll('input[type="radio"],input[type="checkbox"]').forEach(function(el){
+    var label=''; try{ if(el.id){var l=document.querySelector('label[for="'+CSS.escape(el.id)+'"]'); if(l) label=txt(l);} }catch(e){}
+    var near=txt(el.closest('label')||el.parentElement||el);
+    var v=((el.value||'')+' '+label+' '+near).toLowerCase();
+    if(/\bno\b/.test(v) || v.trim()==='0'){ el.checked=true; fire(el); chosen=true; }
+  });
+  document.querySelectorAll('select').forEach(function(sel){
+    for(var i=0;i<sel.options.length;i++){
+      var o=sel.options[i]; var v=(o.textContent+' '+o.value).toLowerCase();
+      if(/\bno\b/.test(v)){ sel.selectedIndex=i; fire(sel); chosen=true; break; }
+    }
+  });
+  setTimeout(function(){
+    var cands=[].slice.call(document.querySelectorAll('button,input[type="submit"],input[type="button"],a'));
+    var btn=cands.find(function(el){
+      var v=(txt(el)+' '+((el.value||'')+'')).toLowerCase();
+      return v.includes('next')||v.includes('proceed')||v.includes('continue')||v.includes('submit');
+    });
+    if(btn) btn.click();
+  }, chosen ? 250 : 0);
+})();
+''';
+
   Future<void> _fill() async {
     if (_filling) return;
-    final ok = await AuthService.authenticate(reason: 'প্রোফাইল দিয়ে ফর্ম পূরণ করতে যাচাই করো');
-    if (!ok) return;
+    // আবেদন প্রোফাইল পূরণে ফিঙ্গারপ্রিন্ট লাগবে না (ব্যবহারকারীর নির্দেশ)।
     final all = await VaultService.getAll();
     final entries = all.where((e) => e.type == 'profile').toList()
       ..sort((a, b) => a.createdAt.compareTo(b.createdAt));

@@ -29,6 +29,7 @@ enum _Filter { all, mine, soon3, soon7, newest }
 class _TeletalkBrowseState extends State<TeletalkBrowse> {
   List<TeletalkJob> _jobs = [];
   Set<String> _saved = {};
+  Map<String, String> _statusByUrl = {};
   bool _loading = false;
   String? _error;
   _Filter _filter = _Filter.all;
@@ -51,7 +52,53 @@ class _TeletalkBrowseState extends State<TeletalkBrowse> {
 
   Future<void> _loadSaved() async {
     final list = await JobService.circulars();
-    if (mounted) setState(() => _saved = list.map((c) => c.url).where((u) => u.isNotEmpty).toSet());
+    if (!mounted) return;
+    setState(() {
+      _saved = list.map((c) => c.url).where((u) => u.isNotEmpty).toSet();
+      _statusByUrl = {
+        for (final c in list)
+          if (c.url.isNotEmpty) c.url: c.status,
+      };
+    });
+  }
+
+  Circular _circularFor(TeletalkJob j) {
+    final org = j.orgNameBn.isNotEmpty ? j.orgNameBn : j.orgName;
+    final title = j.titleBn.isNotEmpty ? j.titleBn : j.titleEn;
+    final note = StringBuffer('Teletalk ${j.jobId}');
+    if (j.published != null) note.write('\nআবেদন শুরু: ${fmtDateBn(j.published!)}');
+    note.write('\nশর্ত (বয়স/শিক্ষা/টাইপিং) আবেদনের সাইটের বিজ্ঞপ্তিতে দেখো');
+    return Circular(
+      title: '$org — $title',
+      org: org,
+      post: title,
+      deadline: j.deadline == null ? null : DateTime(j.deadline!.year, j.deadline!.month, j.deadline!.day),
+      fee: 0,
+      url: _key(j),
+      note: note.toString(),
+    );
+  }
+
+  Future<void> _toggleApplied(TeletalkJob j) async {
+    final applied = JobService.isAppliedStatus(_statusByUrl[_key(j)] ?? '');
+    final msg = await JobService.setAppliedByUrl(_key(j), () => _circularFor(j), !applied);
+    widget.onSaved();
+    await _loadSaved();
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(msg ?? (!applied ? 'Applied চিহ্নিত হয়েছে' : 'Not Applied করা হয়েছে'))));
+    }
+  }
+
+  Widget _appliedToggle(TeletalkJob j) {
+    final applied = JobService.isAppliedStatus(_statusByUrl[_key(j)] ?? '');
+    return ChoiceChip(
+      label: Text(applied ? 'Applied' : 'Not Applied', style: const TextStyle(fontSize: 12)),
+      selected: applied,
+      visualDensity: VisualDensity.compact,
+      avatar: Icon(applied ? Icons.check_circle : Icons.radio_button_unchecked, size: 15),
+      onSelected: (_) => _toggleApplied(j),
+    );
   }
 
   Future<void> _refresh() async {
@@ -93,20 +140,7 @@ class _TeletalkBrowseState extends State<TeletalkBrowse> {
   }
 
   Future<void> _watch(TeletalkJob j) async {
-    final org = j.orgNameBn.isNotEmpty ? j.orgNameBn : j.orgName;
-    final title = j.titleBn.isNotEmpty ? j.titleBn : j.titleEn;
-    final note = StringBuffer('Teletalk ${j.jobId}');
-    if (j.published != null) note.write('\nআবেদন শুরু: ${fmtDateBn(j.published!)}');
-    note.write('\nশর্ত (বয়স/শিক্ষা/টাইপিং) আবেদনের সাইটের বিজ্ঞপ্তিতে দেখো');
-    await JobService.saveCircular(Circular(
-      title: '$org — $title',
-      org: org,
-      post: title,
-      deadline: j.deadline == null ? null : DateTime(j.deadline!.year, j.deadline!.month, j.deadline!.day),
-      fee: 0,
-      url: _key(j),
-      note: note.toString(),
-    ));
+    await JobService.saveCircular(_circularFor(j));
     widget.onSaved();
     await _loadSaved();
     if (mounted) {
@@ -324,6 +358,7 @@ class _TeletalkBrowseState extends State<TeletalkBrowse> {
           ),
           const SizedBox(height: 6),
           Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+            _appliedToggle(j),
             saved
                 ? _chip('✔ সেভ করা আছে', AppTheme.textSecondary)
                 : FilledButton.tonal(onPressed: () => _watch(j), child: const Text('🔔 সেভ ও রিমাইন্ডার')),
