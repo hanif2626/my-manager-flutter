@@ -175,6 +175,14 @@ class _AutofillPickerAppState extends State<AutofillPickerApp> {
     _profileEntries = entries;
     _selectedProfileEntry = selected;
     _profile = ApplicantProfile.decode(selected.secret);
+    // একই ফর্মে dependent ঘরের জন্য Chrome আবার অনুরোধ পাঠালে দ্বিতীয়বার
+    // “পূরণ করো” চাপতে হবে না — সাম্প্রতিক যাচাই থাকলে নিজে থেকে পূরণ হবে।
+    final lastFill = prefs.getInt('af_last_profile_fill_ms') ?? 0;
+    final recent = DateTime.now().millisecondsSinceEpoch - lastFill;
+    if (recent >= 0 && recent < 5 * 60 * 1000) {
+      await _confirmProfile();
+      return;
+    }
     if (mounted) setState(() => _mode = _Mode.profile);
   }
 
@@ -191,6 +199,8 @@ class _AutofillPickerAppState extends State<AutofillPickerApp> {
         if (prof.valueForAutofill(k).isNotEmpty) k: prof.valueForAutofill(k),
     };
     try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt('af_last_profile_fill_ms', DateTime.now().millisecondsSinceEpoch);
       await _profileChannel.invokeMethod('completeProfileFill', {
         'values': values,
         'dobMillis': prof.dobMillis(),
