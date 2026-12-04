@@ -168,16 +168,23 @@ class _AutofillPickerAppState extends State<AutofillPickerApp> {
       return;
     }
     final defaultId = prefs.getString('af_default_profile_id');
-    final selected = entries.where((e) => e.id == defaultId).firstOrNull ?? entries.first;
-    _profileEntries = entries;
-    _selectedProfileEntry = selected;
-    _profile = ApplicantProfile.decode(selected.secret);
     // একই ফর্মে dependent/dynamic ঘরের জন্য Chrome আবার অনুরোধ পাঠালে
     // দ্বিতীয়বার “পূরণ করো” চাপতে হবে না — সাম্প্রতিক পূরণ থাকলে নিজে
     // থেকে পূরণ হবে। ফর্ম পূরণে সময় লাগতে পারে বলে জানালা ৩০ মিনিট।
+    // দ্বিতীয় ধাপে প্রথম ধাপে বাছা প্রোফাইলটাই থাকবে — ডিফল্টে ফিরে যাবে না।
     final lastFill = prefs.getInt('af_last_profile_fill_ms') ?? 0;
     final recent = DateTime.now().millisecondsSinceEpoch - lastFill;
-    if (recent >= 0 && recent < 30 * 60 * 1000) {
+    final isRecent = recent >= 0 && recent < 30 * 60 * 1000;
+    final lastId = prefs.getString('af_last_profile_id');
+    final selected = (isRecent
+            ? entries.where((e) => e.id == lastId).firstOrNull
+            : null) ??
+        entries.where((e) => e.id == defaultId).firstOrNull ??
+        entries.first;
+    _profileEntries = entries;
+    _selectedProfileEntry = selected;
+    _profile = ApplicantProfile.decode(selected.secret);
+    if (isRecent) {
       await _confirmProfile();
       return;
     }
@@ -199,6 +206,8 @@ class _AutofillPickerAppState extends State<AutofillPickerApp> {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setInt('af_last_profile_fill_ms', DateTime.now().millisecondsSinceEpoch);
+      final usedId = _selectedProfileEntry?.id;
+      if (usedId != null) await prefs.setString('af_last_profile_id', usedId);
       await _profileChannel.invokeMethod('completeProfileFill', {
         'values': values,
         'dobMillis': prof.dobMillis(),

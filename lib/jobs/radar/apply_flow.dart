@@ -2,7 +2,10 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import '../../reminder/models/reminder.dart' show bn;
+import 'package:shared_preferences/shared_preferences.dart';
+import '../../models/applicant_profile.dart';
 import '../../services/settings_service.dart';
+import '../../services/vault_service.dart';
 import '../../widgets/app_theme.dart';
 import '../services/app_launcher.dart';
 import 'engine/bn_util.dart' show fmtDateBn;
@@ -22,6 +25,24 @@ class ApplyFlow {
   }
 
   static String host(String url) => Uri.tryParse(url)?.host ?? '';
+
+  /// ডিফল্ট আবেদন প্রোফাইলে Teletalk-এর জন্য বাকি ঘরের নাম (মান নয়)।
+  /// প্রোফাইলই না থাকলে null।
+  static Future<List<String>?> _missingProfileLabels() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.reload();
+      final all = await VaultService.getAll();
+      final entries = all.where((e) => e.type == 'profile').toList()
+        ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+      if (entries.isEmpty) return null;
+      final defaultId = prefs.getString('af_default_profile_id');
+      final entry = entries.where((e) => e.id == defaultId).firstOrNull ?? entries.first;
+      return ApplicantProfile.decode(entry.secret).missingTeletalkLabels();
+    } catch (_) {
+      return null;
+    }
+  }
 
   /// সাইটের ধরন চিনিয়ে দেয় — ভুয়া/অচেনা সাইটে তথ্য দিয়ে ফেলা ঠেকাতে।
   static ({String label, Color color, bool official}) siteInfo(String url) {
@@ -337,6 +358,46 @@ class ApplyFlow {
                                 style: TextStyle(color: AppTheme.textMuted, fontSize: 12, height: 1.4)),
                           ]),
                   ),
+                  if (host(target).toLowerCase().endsWith('teletalk.com.bd')) ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: AppTheme.bg.withOpacity(0.6),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: AppTheme.accent.withOpacity(0.5)),
+                      ),
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text('অটোফিল দুই ধাপে হবে',
+                            style: TextStyle(color: AppTheme.textPrimary, fontSize: 13, fontWeight: FontWeight.w800)),
+                        const SizedBox(height: 4),
+                        Text('ধাপ ১: নামের ঘরে ট্যাপ করে পূরণ করো। ধাপ ২: লাল ঘরে ট্যাপ করলেই বাকিটা ভরবে।',
+                            style: TextStyle(color: AppTheme.textSecondary, fontSize: 12.5, height: 1.45)),
+                        const SizedBox(height: 6),
+                        FutureBuilder<List<String>?>(
+                          future: _missingProfileLabels(),
+                          builder: (ctx, psnap) {
+                            if (psnap.connectionState != ConnectionState.done) {
+                              return Text('প্রোফাইল যাচাই হচ্ছে…',
+                                  style: TextStyle(color: AppTheme.textMuted, fontSize: 12));
+                            }
+                            final missing = psnap.data;
+                            if (missing == null) {
+                              return Text('⚠️ আগে আবেদন প্রোফাইল তৈরি করো — প্রোফাইল ছাড়া অটোফিল হবে না।',
+                                  style: TextStyle(color: AppTheme.yellow, fontSize: 12.5, height: 1.45));
+                            }
+                            if (missing.isEmpty) {
+                              return Text('✅ প্রোফাইলে দরকারি ঘরগুলো আছে।',
+                                  style: TextStyle(color: AppTheme.green, fontSize: 12.5, height: 1.45));
+                            }
+                            return Text('⚠️ প্রোফাইলে বাকি: ${missing.join(', ')}',
+                                style: TextStyle(color: AppTheme.yellow, fontSize: 12.5, height: 1.45));
+                          },
+                        ),
+                      ]),
+                    ),
+                  ],
                   const SizedBox(height: 10),
                   Text('হাতের কাছে রাখো: ছবি ও স্বাক্ষর (মাপ অনুযায়ী) · জাতীয় পরিচয়পত্র/জন্মনিবন্ধন · সব শিক্ষাগত সনদ ও নম্বরপত্র · ফি দেওয়ার মোবাইল ব্যাংকিং',
                       style: TextStyle(color: AppTheme.textMuted, fontSize: 12, height: 1.45)),

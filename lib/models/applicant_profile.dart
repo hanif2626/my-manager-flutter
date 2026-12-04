@@ -51,6 +51,59 @@ class ApplicantProfile {
     return out;
   }
 
+  /// Teletalk ফর্মে লাগবে এমন ঘর প্রোফাইলে ফাঁকা থাকলে শুধু ঘরের নামের
+  /// তালিকা (মান নয়) — Apply-এর আগে সতর্ক করতে।
+  List<String> missingTeletalkLabels() {
+    final out = <String>[];
+    void need(String key) {
+      if (!has(key)) out.add(labelOf(key));
+    }
+
+    for (final k in [
+      'nameEn', 'nameBn', 'fatherEn', 'fatherBn', 'motherEn', 'motherBn',
+      'dob', 'gender', 'religion', 'mobile', 'email', 'maritalStatus',
+    ]) {
+      need(k);
+    }
+    if (valueForAutofill('nidHas') == 'Yes') need('nid');
+    if (!has('nid') && valueForAutofill('nidHas').isEmpty) {
+      out.add(labelOf('nid'));
+    }
+    if (valueForAutofill('birthRegHas') == 'Yes') need('birthReg');
+    if (valueForAutofill('passportHas') == 'Yes') need('passportNo');
+    if (get('maritalStatus').toLowerCase() == 'married') need('spouseName');
+    for (final k in [
+      'presentVillage', 'presentDistrict', 'presentUpazila',
+      'presentPostOffice', 'presentPostCode',
+      'permanentVillage', 'permanentDistrict', 'permanentUpazila',
+      'permanentPostOffice', 'permanentPostCode',
+    ]) {
+      need(k);
+    }
+    for (final level in ['ssc', 'hsc']) {
+      need('${level}Exam');
+      need('${level}Roll');
+      need('${level}Group');
+      need('${level}Board');
+      need('${level}ResultType');
+      if (get('${level}ResultType').toUpperCase().contains('GPA')) {
+        need('${level}Gpa');
+      }
+      need('${level}Year');
+    }
+    if (_gradKeys.any(has)) {
+      for (final k in _gradKeys) {
+        need(k);
+      }
+    }
+    if (_mastersKeys.any(has)) {
+      for (final k in _mastersKeys) {
+        need(k);
+      }
+    }
+    return out;
+  }
+
   String encode() => jsonEncode({
         for (final f in fields)
           if (has(f.key)) f.key: get(f.key),
