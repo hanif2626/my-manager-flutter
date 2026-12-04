@@ -99,6 +99,15 @@ class AutofillActivity : FlutterFragmentActivity() {
         return out
     }
 
+    /** অপশন মেলানোর স্বাভাবিক রূপ: ছোট হাতের, ডট ও apostrophe-এর ভিন্ন
+     *  রূপ (` ' ’) বাদ, বাকি যতিচিহ্ন ফাঁকা, অতিরিক্ত ফাঁকা সংকুচিত।
+     *  "S.S.C" ও "SSC", "Cox`s Bazar" ও "Cox's Bazar" এক হয়ে যায়। */
+    private fun normalizeOption(s: String): String {
+        val noDots = s.lowercase().replace(Regex("[.`'’‘]"), "")
+        return noDots.replace(Regex("[^a-z0-9\u0980-\u09FF]+"), " ")
+            .trim().replace(Regex("\\s+"), " ")
+    }
+
     private fun saveDiag(text: String) {
         try {
             val time = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
@@ -149,6 +158,11 @@ class AutofillActivity : FlutterFragmentActivity() {
         var listFilled = 0
         var dateFilled = 0
         var skipped = 0
+        var skipNoValue = 0
+        var skipNoOptions = 0
+        var skipNoMatch = 0
+        var skipDate = 0
+        var skipOther = 0
         val presentation = RemoteViews(packageName, android.R.layout.simple_list_item_1).apply {
             setTextViewText(android.R.id.text1, "আবেদন প্রোফাইল")
         }
@@ -157,7 +171,7 @@ class AutofillActivity : FlutterFragmentActivity() {
                 val key = keys[i]
                 val v = values[key]?.takeIf { it.isNotBlank() }
                     ?: if (key.startsWith("otherQual")) "Yes" else null
-                if (v == null) { setValue(ids[i], null); skipped++; continue }
+                if (v == null) { setValue(ids[i], null); skipped++; skipNoValue++; continue }
                 val isDate = i < dates.size && dates[i]
                 val type = if (i < types.size) types[i] else View.AUTOFILL_TYPE_TEXT
                 val tag = if (i < tags.size) tags[i].lowercase() else ""
@@ -169,14 +183,14 @@ class AutofillActivity : FlutterFragmentActivity() {
                         if (key == "dob" && dobMillis != null) {
                             setValue(ids[i], AutofillValue.forDate(dobMillis)); filled++; dateFilled++
                         } else {
-                            setValue(ids[i], null); skipped++; Log.i(TAG, "complete: skip date key=$key")
+                            setValue(ids[i], null); skipped++; skipDate++; Log.i(TAG, "complete: skip date key=$key")
                         }
                     }
                     isListField -> {
                         // ড্রপডাউনে শুধু list মানই যায়; অপশন না পেলে বা মিল না হলে
                         // text বসালে Chrome পুরো dataset ফেলতে পারে, তাই ঘরটা বাদ।
                         if (opts.isEmpty()) {
-                            setValue(ids[i], null); skipped++; Log.i(TAG, "complete: skip list without options key=$key tag=$tag type=$type")
+                            setValue(ids[i], null); skipped++; skipNoOptions++; Log.i(TAG, "complete: skip list without options key=$key tag=$tag type=$type")
                             continue
                         }
                         val yesNo = opts.any { it.equals("Yes", true) } && opts.any { it.equals("No", true) }
@@ -194,13 +208,16 @@ class AutofillActivity : FlutterFragmentActivity() {
                             else -> opts.indexOfFirst { it.equals(v, ignoreCase = true) }
                                 .takeIf { it >= 0 }
                                 ?: opts.indexOfFirst {
+                                    normalizeOption(it) == normalizeOption(v)
+                                }.takeIf { it >= 0 }
+                                ?: opts.indexOfFirst {
                                     it.contains(v, ignoreCase = true) || v.contains(it, ignoreCase = true)
                                 }.takeIf { it >= 0 }
                         }
                         if (idx != null && idx in opts.indices) {
                             setValue(ids[i], AutofillValue.forList(idx)); filled++; listFilled++
                         } else {
-                            setValue(ids[i], null); skipped++; Log.i(TAG, "complete: skip list no match key=$key")
+                            setValue(ids[i], null); skipped++; skipNoMatch++; Log.i(TAG, "complete: skip list no match key=$key")
                         }
                     }
                     type == View.AUTOFILL_TYPE_TOGGLE -> {
@@ -208,23 +225,28 @@ class AutofillActivity : FlutterFragmentActivity() {
                             v.equals("Yes", ignoreCase = true)) {
                             setValue(ids[i], AutofillValue.forToggle(true)); filled++
                         } else {
-                            setValue(ids[i], null); skipped++; Log.i(TAG, "complete: skip toggle key=$key")
+                            setValue(ids[i], null); skipped++; skipOther++; Log.i(TAG, "complete: skip toggle key=$key")
                         }
                     }
                     type == View.AUTOFILL_TYPE_TEXT -> {
-                        val textValue = if (key == "dob" && tag.contains(":date") && dobMillis != null) {
+                        // Chrome-এর date ঘর TEXT হিসেবে আসে এবং শুধু
+                        // yyyy-MM-dd নেয়। dobMillis থাকলে সবসময় সেই রূপই
+                        // পাঠাও — dd/mm/yyyy গেলে নীরবে বাদ পড়ে। isDate
+                        // flag/html type থাকুক বা না থাকুক, ISO রূপই নিরাপদ।
+                        val textValue = if (key == "dob" && dobMillis != null) {
+                            Log.i(TAG, "complete: dob as yyyy-MM-dd text isDate=$isDate tag=$tag")
                             SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(dobMillis))
                         } else v
                         setValue(ids[i], AutofillValue.forText(textValue)); filled++; textFilled++
                     }
                     else -> {
-                        setValue(ids[i], null); skipped++; Log.i(TAG, "complete: skip unknown type key=$key type=$type tag=$tag")
+                        setValue(ids[i], null); skipped++; skipOther++; Log.i(TAG, "complete: skip unknown type key=$key type=$type tag=$tag")
                     }
                 }
             }
         }.build()
         Log.i(TAG, "complete: filled=$filled text=$textFilled list=$listFilled date=$dateFilled skipped=$skipped")
-        saveDiag("শেষ চেষ্টা: ${filled}টি ঘরে মান পাঠানো হয়েছে (text $textFilled, list $listFilled, date $dateFilled, বাদ $skipped, মোট ঘর ${ids.size}, মান ${values.size}, ID $idSource, assistMatch $assistMatch)")
+        saveDiag("শেষ চেষ্টা: ${filled}টি ঘরে মান পাঠানো হয়েছে (text $textFilled, list $listFilled, date $dateFilled, বাদ $skipped [অপশন নেই $skipNoOptions, মিল নেই $skipNoMatch, তারিখ $skipDate, মান নেই $skipNoValue, অন্য $skipOther], মোট ঘর ${ids.size}, মান ${values.size}, ID $idSource, assistMatch $assistMatch)")
         if (filled == 0) {
             setResult(Activity.RESULT_CANCELED)
             finish()

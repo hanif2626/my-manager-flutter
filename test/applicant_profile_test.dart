@@ -65,4 +65,39 @@ void main() {
     const c = ApplicantProfile({'dob': 'ভুল'});
     expect(c.dobMillis(), isNull);
   });
+
+  test('dobIso — Chrome date ঘরের জন্য yyyy-MM-dd', () {
+    expect(const ApplicantProfile({'dob': '05/03/1999'}).dobIso(), '1999-03-05');
+    expect(const ApplicantProfile({'dob': '5/3/1999'}).dobIso(), '1999-03-05');
+    expect(const ApplicantProfile({'dob': '1999-3-5'}).dobIso(), '1999-03-05');
+    expect(const ApplicantProfile({'dob': 'ভুল'}).dobIso(), isNull);
+    expect(const ApplicantProfile({}).dobIso(), isNull);
+  });
+
+  test('normalizeOption — ডট ও apostrophe-এর ভিন্ন রূপ এক হয়', () {
+    expect(ApplicantProfile.normalizeOption('S.S.C'),
+        ApplicantProfile.normalizeOption('SSC'));
+    expect(ApplicantProfile.normalizeOption('Cox`s Bazar'),
+        ApplicantProfile.normalizeOption("Cox's Bazar"));
+    expect(ApplicantProfile.normalizeOption('  Business   Studies '),
+        'business studies');
+    expect(ApplicantProfile.normalizeOption('GPA(out of 5)'), 'gpa out of 5');
+  });
+
+  test('canonicalGroup — সাইটের পাঁচ অপশনে মেলানো', () {
+    expect(ApplicantProfile.canonicalGroup('Science'), 'Science');
+    expect(ApplicantProfile.canonicalGroup('business studies'), 'Business Studies');
+    expect(ApplicantProfile.canonicalGroup('General'), 'General');
+    expect(ApplicantProfile.canonicalGroup('Agriculture'), 'Other');
+    expect(ApplicantProfile.canonicalGroup('Home Economics'), 'Other');
+    expect(ApplicantProfile.canonicalGroup(''), '');
+    const p = ApplicantProfile({'sscGroup': 'Agriculture', 'hscGroup': 'Science'});
+    expect(p.valueForAutofill('sscGroup'), 'Other');
+    expect(p.valueForAutofill('hscGroup'), 'Science');
+  });
+
+  test('districts — Cox\'s Bazar সোজা apostrophe দিয়ে', () {
+    expect(ApplicantProfile.districts, contains("Cox's Bazar"));
+    expect(ApplicantProfile.districts.any((d) => d.contains('`')), isFalse);
+  });
 }

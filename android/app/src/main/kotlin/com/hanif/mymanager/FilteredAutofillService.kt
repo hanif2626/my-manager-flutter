@@ -215,6 +215,9 @@ class FilteredAutofillService : AutofillService() {
 
     private class ProfileScanState {
         var lastLabel: String = ""
+        // সাম্প্রতিক কয়েকটি লেবেল — "If Applicable" লেখা দুই লেবেলে
+        // ভাগ থাকলে বা checkbox-এর পাশের লেবেলে থাকলে চেনার জন্য।
+        val recentLabels = mutableListOf<String>()
         var sectionPermanent: Boolean = false
         var eduContext: String? = null
         var nodeCounter: Int = 0
@@ -240,7 +243,11 @@ class FilteredAutofillService : AutofillService() {
         // Other Qualifications-এর প্রশ্নের মতো লম্বা লেবেলও রাখা হয়; নইলে
         // পরের select ঘরটা আগের ছোট লেবেল দিয়ে ভুল চেনা হয়।
         val normalized = text.replace(Regex("\\s+"), " ").trim()
-        if (normalized.length in 2..240) state.lastLabel = normalized
+        if (normalized.length in 2..240) {
+            state.lastLabel = normalized
+            state.recentLabels.add(normalized)
+            while (state.recentLabels.size > 4) state.recentLabels.removeAt(0)
+        }
     }
 
     private fun walkProfile(node: AssistStructure.ViewNode, scan: Scan,
@@ -267,9 +274,11 @@ class FilteredAutofillService : AutofillService() {
             var key = profileKey(node, state)
             if (key == "presentDistrict" && key !in available && "district" in available) key = "district"
             if (key == "permanentDistrict" && key !in available && "district" in available) key = "district"
-            // Disabled dynamic ঘরও রাখা হয়: NID নম্বর/Spouse/GPA স্কোরের মতো
-            // ঘর parent বাছার আগে disabled থাকে, কিন্তু মান পাঠালে Chrome
-            // অনেক ক্ষেত্রে ঘর খুললেই মানটা ধরে রাখে।
+            // Disabled/অদৃশ্য dynamic ঘরও রাখা হয়: NID নম্বর/Spouse/GPA
+            // স্কোরের মতো ঘর parent (Yes/Married/GPA) বাছার আগে লুকানো
+            // থাকে, কিন্তু snapshot-এ থাকে। focusable/visible দেখে বাদ
+            // দেওয়া হয় না — parent মান একই dataset-এ গেলে ঘর খুলে
+            // মানটা ধরে রাখে।
             if (key != null && (key in available || key.startsWith("otherQual")) && out.none { it.id == id }) {
                 val opts = node.autofillOptions?.map { it.toString() } ?: emptyList()
                 out.add(ProfileField(id, key, isDateField(node), opts, node.autofillType, nodeIndex, tag))
@@ -313,21 +322,36 @@ class FilteredAutofillService : AutofillService() {
             !(n.autofillOptions.isNullOrEmpty())
 
         if (has("username", "user_name", "password")) return null // লগইন ঘর — প্রোফাইলের নয়
-        if (n.autofillType == android.view.View.AUTOFILL_TYPE_TOGGLE && has("if applicable")) {
-            // Teletalk-এ checkbox-টা section header-এর আগেই থাকে: Graduation
-            // checkbox আসে HSC context-এ, Masters checkbox আসে Graduation
-            // context-এ। Header আগে থাকলে লেবেলের শব্দই ঠিক করে দেয়।
-            val key = when {
-                has("masters", "master") -> "mastersApplicable"
-                has("graduation", "bachelor", "honours", "honors") -> "gradApplicable"
-                state.eduContext == "grad" -> "mastersApplicable"
-                state.eduContext == "hsc" -> "gradApplicable"
-                state.applicableCount == 0 -> "gradApplicable"
-                state.applicableCount == 1 -> "mastersApplicable"
-                else -> null
+        if (n.autofillType == android.view.View.AUTOFILL_TYPE_TOGGLE) {
+            // "If Applicable" লেখা checkbox-এর নিজের text-এ, পাশের লেবেলে,
+            // বা দুই লেবেলে ভাগ হয়ে থাকতে পারে — সাম্প্রতিক লেবেল মিলিয়ে
+            // দেখা হয়। শিক্ষা context-এ (HSC/Graduation-এর পর) থাকা toggle
+            // লেখা না মিললেও If Applicable ধরা হয়, তবে দুটো (Graduation ও
+            // Masters) বসে গেলে পরের toggle (Job Experience) আর ধরা হয় না।
+            val recentText = state.recentLabels.joinToString(" ").lowercase()
+            val applicableText = "$h $recentText"
+            fun aHas(vararg words: String) = words.any { applicableText.contains(it) }
+            val looksApplicable = state.applicableCount < 2 && (
+                aHas("if applicable", "applicable") ||
+                    ((state.eduContext == "hsc" || state.eduContext == "grad") &&
+                        !aHas("same as", "declaration", "agree", "job experience"))
+                )
+            if (looksApplicable) {
+                // Teletalk-এ checkbox-টা section header-এর আগেই থাকে: Graduation
+                // checkbox আসে HSC context-এ, Masters checkbox আসে Graduation
+                // context-এ। Header আগে থাকলে লেবেলের শব্দই ঠিক করে দেয়।
+                val key = when {
+                    aHas("masters", "master") -> "mastersApplicable"
+                    aHas("graduation", "bachelor", "honours", "honors") -> "gradApplicable"
+                    state.eduContext == "grad" -> "mastersApplicable"
+                    state.eduContext == "hsc" -> "gradApplicable"
+                    state.applicableCount == 0 -> "gradApplicable"
+                    state.applicableCount == 1 -> "mastersApplicable"
+                    else -> null
+                }
+                if (key != null) state.applicableCount++
+                return key
             }
-            if (key != null) state.applicableCount++
-            return key
         }
 
         // শিক্ষা (SSC/HSC/স্নাতক/মাস্টার্স) — নামের আগেই, নইলে ভুল মিল হবে
@@ -395,12 +419,26 @@ class FilteredAutofillService : AutofillService() {
             has("quota", "কোটা") -> "quota"
             // Spouse ঘরের bracket লেবেলের সাথে Marital Status লেবেলও context-এ
             // থাকে; spouse আগে না দেখলে টেক্সট ঘরটা maritalStatus হয়ে যায়।
-            has("spouse", "husband", "wife", "স্বামী", "স্ত্রী") -> "spouseName"
-            has("marital", "বৈবাহিক") -> "maritalStatus"
+            // Spouse শুধু টেক্সট ঘর, Marital শুধু ড্রপডাউন — ধরন মিলিয়ে দেখা হয়
+            // যাতে লুকানো Spouse ঘর আর Marital select গুলিয়ে না যায়।
+            has("spouse", "husband", "wife", "স্বামী", "স্ত্রী") && !isListField -> "spouseName"
+            has("marital", "বৈবাহিক") && isListField -> "maritalStatus"
             has("departmental", "বিভাগীয়") -> "departmentalStatus"
             has("passport", "পাসপোর্ট") -> if (isListField) "passportHas" else "passportNo"
             has("applicant", "candidate", "full name", "name", "নাম") -> if (has("bangla", "বাংলা")) "nameBn" else "nameEn"
-            else -> null
+            else -> {
+                // লুকানো dynamic ঘরের bracket লেবেল আর ঘরের মাঝে অন্য লেবেল
+                // এলে শেষ লেবেলে মেলে না; সাম্প্রতিক লেবেলগুলোতে খোঁজা হয়।
+                val recentText = state.recentLabels.joinToString(" ").lowercase()
+                when {
+                    !isListField && (recentText.contains("spouse") ||
+                        recentText.contains("husband") || recentText.contains("wife")) -> "spouseName"
+                    !isListField && recentText.contains("national id number") -> "nid"
+                    !isListField && recentText.contains("birth registration") -> "birthReg"
+                    !isListField && recentText.contains("passport") -> "passportNo"
+                    else -> null
+                }
+            }
         }
     }
 

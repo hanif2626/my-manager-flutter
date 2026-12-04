@@ -203,6 +203,9 @@ class _AutofillPickerAppState extends State<AutofillPickerApp> {
       for (final k in _profileKeys)
         if (prof.valueForAutofill(k).isNotEmpty) k: prof.valueForAutofill(k),
     };
+    // Chrome-এর date ঘর শুধু yyyy-MM-dd নেয়; dd/mm/yyyy পাঠালে বাদ পড়ে।
+    final iso = prof.dobIso();
+    if (iso != null && values.containsKey('dob')) values['dob'] = iso;
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setInt('af_last_profile_fill_ms', DateTime.now().millisecondsSinceEpoch);
@@ -251,7 +254,7 @@ class _AutofillPickerAppState extends State<AutofillPickerApp> {
           ]),
         ],
         const SizedBox(height: 8),
-        Text('Upazila/Group-এর মতো dependent ঘর দরকার হলে নিজে থেকে আবার বসবে।',
+        Text('অটোফিলের পর Upazila আর Group নিজে বেছে নিতে হবে — Chrome ওই অপশনগুলো অটোফিলে পাঠায় না।',
             style: TextStyle(color: AppTheme.textMuted, fontSize: 12)),
         const SizedBox(height: 10),
         Flexible(

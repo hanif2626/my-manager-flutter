@@ -38,9 +38,49 @@ class ApplicantProfile {
         return _gradKeys.any(has) ? 'Yes' : '';
       case 'mastersApplicable':
         return _mastersKeys.any(has) ? 'Yes' : '';
+      case 'sscGroup':
+      case 'hscGroup':
+        return canonicalGroup(get(key));
       default:
         return get(key);
     }
+  }
+
+  /// Teletalk-এর Group ড্রপডাউনে মাত্র পাঁচটি অপশন থাকে। প্রোফাইলের গ্রুপ
+  /// সেই পাঁচটির বাইরে হলে (Agriculture, Home Economics ইত্যাদি) সাইটে
+  /// "Other" বসবে; বানান/কেসের ছোট পার্থক্য canonical রূপে আসবে।
+  static String canonicalGroup(String raw) {
+    final v = raw.trim();
+    if (v.isEmpty) return '';
+    const site = [
+      'Business Studies', 'General', 'Humanities', 'Science', 'Other',
+    ];
+    final n = normalizeOption(v);
+    for (final s in site) {
+      if (normalizeOption(s) == n) return s;
+    }
+    const synonyms = {
+      'business': 'Business Studies',
+      'commerce': 'Business Studies',
+      'arts': 'Humanities',
+      'agriculture': 'Other',
+      'home economics': 'Other',
+      'islamic studies': 'Other',
+      'music': 'Other',
+      'arts and crafts': 'Other',
+    };
+    return synonyms[n] ?? v;
+  }
+
+  /// অপশন মেলানোর জন্য স্বাভাবিক রূপ: ছোট হাতের, ডট ও apostrophe-এর
+  /// ভিন্ন রূপ (` ' ’) বাদ, বাকি যতিচিহ্ন ফাঁকা জায়গা, অতিরিক্ত ফাঁকা সংকুচিত।
+  /// যেমন "S.S.C" ও "SSC" এক হয়, "Cox`s Bazar" ও "Cox's Bazar" এক হয়।
+  static String normalizeOption(String s) {
+    final noDots = s.toLowerCase().replaceAll(RegExp(r"[.`'’‘]"), '');
+    return noDots
+        .replaceAll(RegExp(r'[^a-z0-9\u0980-\u09FF]+'), ' ')
+        .trim()
+        .replaceAll(RegExp(r'\s+'), ' ');
   }
 
   List<String> get filledKeys {
@@ -142,6 +182,28 @@ class ApplicantProfile {
     return d?.millisecondsSinceEpoch;
   }
 
+  /// জন্মতারিখের ISO রূপ (yyyy-MM-dd)। Chrome-এর date ঘর TEXT হিসেবে আসে
+  /// এবং শুধু এই রূপটাই নেয়; dd/mm/yyyy পাঠালে নীরবে বাদ পড়ে।
+  String? dobIso() {
+    final v = get('dob');
+    if (v.isEmpty) return null;
+    final slash = RegExp(r'^(\d{1,2})/(\d{1,2})/(\d{4})$').firstMatch(v);
+    final dash = RegExp(r'^(\d{4})-(\d{1,2})-(\d{1,2})$').firstMatch(v);
+    int? y, m, d;
+    if (slash != null) {
+      d = int.parse(slash.group(1)!);
+      m = int.parse(slash.group(2)!);
+      y = int.parse(slash.group(3)!);
+    } else if (dash != null) {
+      y = int.parse(dash.group(1)!);
+      m = int.parse(dash.group(2)!);
+      d = int.parse(dash.group(3)!);
+    }
+    if (y == null || m == null || d == null) return null;
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '$y-${two(m)}-${two(d)}';
+  }
+
   static const fields = <ProfileField>[
     ProfileField('nameEn', 'নাম (ইংরেজি)', 'যেমন: Hanif Sarder'),
     ProfileField('nameBn', 'নাম (বাংলা)', 'যেমন: হানিফ সরদার'),
@@ -213,7 +275,7 @@ class ApplicantProfile {
   // ── Teletalk ফর্মের ড্রপডাউন অপশন (tax18 পেজ থেকে যাচাই করা) ──
   static const districts = [
     'Bagerhat','Bandarban','Barguna','Barishal','Bhola','Bogura','Brahmanbaria','Chandpur',
-    'Chapai Nawabganj','Chattogram','Chuadanga','Cox`s Bazar','Cumilla','Dhaka','Dinajpur',
+    'Chapai Nawabganj','Chattogram','Chuadanga',"Cox's Bazar",'Cumilla','Dhaka','Dinajpur',
     'Faridpur','Feni','Gaibandha','Gazipur','Gopalganj','Habiganj','Jamalpur','Jashore',
     'Jhalakathi','Jhenaidah','Joypurhat','Khagrachhari','Khulna','Kishoreganj','Kurigram',
     'Kushtia','Lakshmipur','Lalmonirhat','Madaripur','Magura','Manikganj','Meherpur',
@@ -230,9 +292,11 @@ class ApplicantProfile {
   ];
   static List<String> get years =>
       [for (var y = 2026; y >= 2004; y--) '$y'];
+  // Teletalk-এর Group অপশন মাত্র পাঁচটি; বাকিগুলো প্রোফাইলে রাখা যায়,
+  // অটোফিলে সেগুলো "Other" হয়ে বসে (canonicalGroup দেখো)।
   static const groups = [
-    'Science','Humanities','Business Studies','Agriculture','Home Economics',
-    'Islamic Studies','Music','Arts and Crafts','Other',
+    'Science','Humanities','Business Studies','General','Other',
+    'Agriculture','Home Economics','Islamic Studies','Music','Arts and Crafts',
   ];
   static const universities = [
     'National University','Bangladesh Open University','University of Dhaka','Dhaka University',

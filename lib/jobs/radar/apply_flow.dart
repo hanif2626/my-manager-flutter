@@ -369,10 +369,10 @@ class ApplyFlow {
                         border: Border.all(color: AppTheme.accent.withOpacity(0.5)),
                       ),
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text('অটোফিল দুই ধাপে হবে',
+                        Text('অটোফিল যেভাবে হবে',
                             style: TextStyle(color: AppTheme.textPrimary, fontSize: 13, fontWeight: FontWeight.w800)),
                         const SizedBox(height: 4),
-                        Text('ধাপ ১: নামের ঘরে ট্যাপ করে পূরণ করো। ধাপ ২: লাল ঘরে ট্যাপ করলেই বাকিটা ভরবে।',
+                        Text('নামের ঘরে ট্যাপ করে অটোফিল করলেই ফর্মের ঘরগুলো ভরবে। Upazila আর Group-এর অপশন তখন লোড হবে, ওই দুটো নিজে বেছে নিতে হবে — Chrome অটোফিলের অপশন নতুন করে পাঠায় না।',
                             style: TextStyle(color: AppTheme.textSecondary, fontSize: 12.5, height: 1.45)),
                         const SizedBox(height: 6),
                         FutureBuilder<List<String>?>(
