@@ -85,7 +85,23 @@ class ApplyFlow {
   // "Session Expired" আসে। তাই সবচেয়ে গভীর স্থায়ী ধাপ premium পেজ পর্যন্ত
   // যাই — সেখানে "No → Next" চাপলেই ফর্ম। বিজ্ঞপ্তি নং ও পদের নাম মিলিয়ে বাছি।
 
-  static Future<String?> _getHtml(Uri u) async {
+  static String _cookieHeader(Map<String, String> headers, String existing) {
+    final raw = headers['set-cookie'] ?? '';
+    final pairs = <String, String>{};
+    for (final part in existing.split(';')) {
+      final p = part.trim();
+      final i = p.indexOf('=');
+      if (i > 0) pairs[p.substring(0, i)] = p.substring(i + 1);
+    }
+    for (final m in RegExp(r'([A-Za-z0-9_\-]+)=([^;,]+)').allMatches(raw)) {
+      final name = m.group(1)!;
+      if (name.toLowerCase() == 'expires' || name.toLowerCase() == 'path') continue;
+      pairs[name] = m.group(2)!;
+    }
+    return pairs.entries.map((e) => '${e.key}=${e.value}').join('; ');
+  }
+
+  static Future<({String? html, String cookies})> _getHtmlSession(Uri u, String cookies) async {
     final tries = <Uri>[if (u.scheme == 'http') u.replace(scheme: 'https'), u];
     for (final t in tries) {
       try {
@@ -93,13 +109,17 @@ class ApplyFlow {
           'user-agent': 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36',
           'accept': 'text/html,*/*',
           'accept-language': 'en,bn;q=0.8',
+          if (cookies.isNotEmpty) 'cookie': cookies,
         }).timeout(const Duration(seconds: 7));
         if (res.statusCode == 200) {
-          return utf8.decode(res.bodyBytes, allowMalformed: true);
+          return (
+            html: utf8.decode(res.bodyBytes, allowMalformed: true),
+            cookies: _cookieHeader(res.headers, cookies),
+          );
         }
       } catch (_) {}
     }
-    return null;
+    return (html: null, cookies: cookies);
   }
 
   /// radio ইনপুটগুলো: (value, পাশের লেখা)।
@@ -150,9 +170,10 @@ class ApplyFlow {
   static Future<String?> _teletalkChain(Uri base, RadarItem? item) async {
     if (!base.host.toLowerCase().endsWith('teletalk.com.bd')) return null;
     try {
-      // ধাপ ১: circulars পেজ
+      // ধাপ ১: circulars পেজ (session cookie ধরে রাখতে হয়, নইলে posts পেজ ফাঁকা আসে)
       final circularsUri = base.resolve('circulars.php');
-      final circHtml = await _getHtml(circularsUri);
+      final circ = await _getHtmlSession(circularsUri, '');
+      final circHtml = circ.html;
       if (circHtml == null) return null;
       final circId = _pickRadio(_radios(circHtml), [
         if (item != null && item.adNo.isNotEmpty) item.adNo,
@@ -161,14 +182,16 @@ class ApplyFlow {
       ]);
       if (circId == null) return circularsUri.toString();
       final postsUri = base.resolve('posts.php?circular_id=${Uri.encodeQueryComponent(circId)}&submitCircular=');
-      // ধাপ ২: পদের পেজ
-      final postsHtml = await _getHtml(postsUri);
-      if (postsHtml == null) return postsUri.toString();
+      // ধাপ ২: পদের পেজ — একই session cookie দিয়ে
+      final posts = await _getHtmlSession(postsUri, circ.cookies);
+      final postsHtml = posts.html;
+      if (postsHtml == null) return circularsUri.toString();
       final postCode = _pickRadio(_radios(postsHtml), [
         if (item != null) ...item.posts.map((p) => p.title),
         if (item != null) item.title,
       ]);
-      if (postCode == null) return postsUri.toString();
+      // পদ বাছা না গেলে ফাঁকা posts পেজ নয় — circulars পেজে ফেরত, সেখান থেকে হাতে বাছা যাবে
+      if (postCode == null) return circularsUri.toString();
       // ধাপ ৩: premium পেজ — এখান থেকে এক চাপেই ফর্ম
       return base.resolve('premium.php?post_code=${Uri.encodeQueryComponent(postCode)}&submitPost=').toString();
     } catch (_) {
